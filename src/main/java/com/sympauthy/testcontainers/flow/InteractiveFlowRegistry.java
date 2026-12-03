@@ -124,6 +124,10 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     private volatile String capturedError;
     private volatile Throwable failure;
 
+    // Per-run: the session's context, read the first time a step needs it (null until then). What
+    // frames a session does not change while it runs, so one read serves the run.
+    private volatile SessionContext sessionContext;
+
     // Per-run state for a link-driven flow (driveFrom/drive): the terminal reached and its query params.
     private volatile FlowOutcome outcome;
     private volatile String terminalUrl;
@@ -256,6 +260,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         capturedState = null;
         capturedError = null;
         failure = null;
+        resetContext();
 
         HttpClient apiClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         this.api = new FlowApiClient(baseUrl, apiClient);
@@ -309,6 +314,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         terminalUrl = null;
         terminalParams = null;
         failure = null;
+        resetContext();
 
         HttpClient apiClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         this.api = new FlowApiClient(baseUrl, apiClient);
@@ -393,7 +399,8 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
                 throw new FlowException("sign-in step is not available for this attempt "
                         + "(server redirected to " + response.redirectUrl() + ")");
             }
-            Credentials credentials = active.signInHandler.signIn(SignInFlowResource.fromMap(response.body()));
+            Credentials credentials = active.signInHandler.signIn(
+                    SignInFlowResource.fromMap(response.body(), sessionContext(state)));
             emit(FlowStep.Type.SIGN_IN, response.body());
             return requireRedirect(api.signIn(state, credentials.login(), credentials.password()), "sign-in");
         }
@@ -403,7 +410,8 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
                 throw new FlowException("sign-up step is not available for this attempt "
                         + "(server redirected to " + response.redirectUrl() + ")");
             }
-            Map<String, Object> fields = active.signUpHandler.signUp(SignUpFlowResource.fromMap(response.body()));
+            Map<String, Object> fields = active.signUpHandler.signUp(
+                    SignUpFlowResource.fromMap(response.body(), sessionContext(state)));
             emit(FlowStep.Type.SIGN_UP, response.body());
             return requireRedirect(api.signUp(state, fields), "sign-up");
         }
@@ -436,12 +444,12 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         if (response.redirectUrl() != null) {
             return response.redirectUrl(); // already confirmed: continue to the next step
         }
-        ConfirmFlowResource resource = ConfirmFlowResource.fromMap(response.body());
         emit(FlowStep.Type.CONFIRM, response.body());
         if (active.confirmHandler == null) {
             throw new UnsupportedFlowStepException("Flow reached the confirm page (action "
-                    + resource.action() + ") but no withConfirmHandler(...) was configured");
+                    + response.get("action") + ") but no withConfirmHandler(...) was configured");
         }
+        ConfirmFlowResource resource = ConfirmFlowResource.fromMap(response.body(), sessionContext(state));
         if (active.confirmHandler.decide(resource) == ConfirmDecision.CANCEL) {
             if (resource.cancelUrl() == null) {
                 throw new FlowException("The confirm handler declined, but the confirm step offers no"
@@ -479,8 +487,9 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     }
 
     private String totpEnrollPage(String state) {
-        TotpEnrollData data = TotpEnrollData.fromMap(api.getTotpEnrollData(state).body());
-        emit(FlowStep.Type.MFA, data.raw());
+        Map<String, Object> body = api.getTotpEnrollData(state).body();
+        emit(FlowStep.Type.MFA, body);
+        TotpEnrollData data = TotpEnrollData.fromMap(body, sessionContext(state));
         String code = active.totpEnrollmentHandler != null
                 ? active.totpEnrollmentHandler.code(data)
                 : Totp.code(data.secret());
@@ -497,6 +506,23 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     }
 
     // --- helpers ---
+
+    private void resetContext() {
+        sessionContext = null;
+    }
+
+    /** The session's context, read on the first call of a run and kept for the rest of it. */
+    private SessionContext sessionContext(String state) {
+        if (sessionContext == null) {
+            FlowResponse response = api.getContext(state);
+            if (response.statusCode() / 100 != 2) {
+                throw new FlowException("Could not read the session's context (HTTP "
+                        + response.statusCode() + "): " + response.body());
+            }
+            sessionContext = SessionContext.fromMap(response.body());
+        }
+        return sessionContext;
+    }
 
     private boolean captureTerminal(HttpExchange exchange, InteractiveFlow flow, String path, String query)
             throws IOException {

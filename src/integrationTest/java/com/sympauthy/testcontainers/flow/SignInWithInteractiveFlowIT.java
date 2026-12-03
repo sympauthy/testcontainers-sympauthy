@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.text.ParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -56,10 +57,18 @@ class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                 SympauthyContainer sympauthy = newContainer()
                         .withConfig(config(registry))
                         .withFlows(registry)) {
+            AtomicReference<SignUpFlowResource> signUpStep = new AtomicReference<>();
+            AtomicReference<SignInFlowResource> signInStep = new AtomicReference<>();
             InteractiveFlow signUp = registry.newFlow()
-                    .withSignUpHandler(configuration -> Map.of("email", EMAIL, "password", PASSWORD));
+                    .withSignUpHandler(configuration -> {
+                        signUpStep.set(configuration);
+                        return Map.of("email", EMAIL, "password", PASSWORD);
+                    });
             InteractiveFlow signIn = registry.newFlow()
-                    .withSignInHandler(configuration -> Credentials.of(EMAIL, PASSWORD));
+                    .withSignInHandler(configuration -> {
+                        signInStep.set(configuration);
+                        return Credentials.of(EMAIL, PASSWORD);
+                    });
             try {
                 sympauthy.start();
 
@@ -76,6 +85,10 @@ class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
 
                 assertEquals(signUpSubject, signInSubject,
                         "sign-in should authenticate the user created at sign-up");
+
+                // Each step names the client the session was started for, read from the session's context.
+                assertEquals(CLIENT_ID, signUpStep.get().client().id());
+                assertEquals(CLIENT_ID, signInStep.get().client().id());
             } catch (Throwable failure) {
                 System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
                 System.out.println(safeLogs(sympauthy));

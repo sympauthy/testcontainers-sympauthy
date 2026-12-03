@@ -116,6 +116,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
             String link = initiateEnrollment(userToken);
 
             AtomicReference<ConfirmFlowResource> confirm = new AtomicReference<>();
+            AtomicReference<TotpEnrollData> enrollment = new AtomicReference<>();
             AtomicReference<String> secret = new AtomicReference<>();
             FlowResult approved = registry.newFlow()
                     .withConfirmHandler(resource -> {
@@ -123,6 +124,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
                         return ConfirmDecision.CONFIRM;
                     })
                     .withTotpEnrollmentHandler(data -> {
+                        enrollment.set(data);
                         secret.set(data.secret());
                         return Totp.code(data.secret());
                     })
@@ -136,6 +138,8 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
             assertEquals(RETURN_STATE, approved.returnState(), "the return should echo the return_state sent");
             assertEquals("enroll_mfa", confirm.get().action(), "confirm should describe the action");
             assertEquals(CLIENT_ID, confirm.get().client().id(), "confirm should name the initiating client");
+            assertEquals(CLIENT_ID, enrollment.get().client().id(),
+                    "TOTP enrollment should name the initiating client");
             assertTrue(approved.stepTypes().contains(FlowStep.Type.CONFIRM), approved.stepTypes().toString());
             assertTrue(approved.stepTypes().contains(FlowStep.Type.MFA), approved.stepTypes().toString());
             assertNotNull(secret.get(), "enrollment should expose a TOTP secret");

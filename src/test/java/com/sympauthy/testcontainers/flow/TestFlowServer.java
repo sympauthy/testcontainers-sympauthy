@@ -86,10 +86,16 @@ final class TestFlowServer implements AutoCloseable {
     }
 
     RecordedRequest firstRequest(String method, String path) {
-        return requests.stream()
-                .filter(request -> request.method().equals(method) && request.path().equals(path))
+        return requests(method, path).stream()
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("No recorded request for " + method + " " + path));
+    }
+
+    /** Every recorded request for {@code method} and {@code path}, in the order they arrived. */
+    List<RecordedRequest> requests(String method, String path) {
+        return requests.stream()
+                .filter(request -> request.method().equals(method) && request.path().equals(path))
+                .toList();
     }
 
     private void handle(HttpExchange exchange) throws IOException {

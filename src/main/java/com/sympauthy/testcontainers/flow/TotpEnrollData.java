@@ -25,8 +25,8 @@ public final class TotpEnrollData {
         this.raw = raw;
     }
 
-    static TotpEnrollData fromMap(Map<String, Object> map) {
-        return new TotpEnrollData(str(map.get("uri")), str(map.get("secret")), ClientReference.fromBody(map),
+    static TotpEnrollData fromMap(Map<String, Object> map, SessionContext context) {
+        return new TotpEnrollData(str(map.get("uri")), str(map.get("secret")), context.client(),
                 str(map.get("cancel_url")), map);
     }
 
@@ -40,7 +40,10 @@ public final class TotpEnrollData {
         return secret;
     }
 
-    /** The client the session was started for, or {@code null} when an administrator started it. */
+    /**
+     * The client the session was started for, read from the session's context, or {@code null} when the
+     * context names none, as when an administrator started the flow.
+     */
     public ClientReference client() {
         return client;
     }
