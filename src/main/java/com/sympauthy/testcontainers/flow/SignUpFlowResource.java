@@ -43,7 +43,7 @@ public final class SignUpFlowResource {
     }
 
     @SuppressWarnings("unchecked")
-    static SignUpFlowResource fromMap(Map<String, Object> map) {
+    static SignUpFlowResource fromMap(Map<String, Object> map, ClientReference client) {
         Map<String, Object> password = asMap(map.get("password"));
         boolean passwordEnabled = map.get("password") instanceof Map<?, ?>;
 
@@ -60,7 +60,7 @@ public final class SignUpFlowResource {
                 passwordEnabled,
                 identifierClaims,
                 str(map.get("sign_in_redirect_url")),
-                ClientReference.fromBody(map),
+                client,
                 str(map.get("cancel_url")),
                 map);
     }
@@ -83,7 +83,10 @@ public final class SignUpFlowResource {
         return signInRedirectUrl;
     }
 
-    /** The client the session was started for, or {@code null} when none started it. */
+    /**
+     * The client the session was started for, read from the session's context, or {@code null} when none
+     * started it.
+     */
     public ClientReference client() {
         return client;
     }

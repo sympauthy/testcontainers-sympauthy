@@ -34,6 +34,15 @@ public final class FlowApiClient {
         this.httpClient = httpClient;
     }
 
+    /**
+     * {@code GET /api/v1/flow/context}: what frames every step of the session — the {@code client} it was
+     * started for (absent when an administrator started it) and the {@code ui_locales} the authorization
+     * request sent. It answers whatever the session has become, and never with a {@code redirect_url}.
+     */
+    public FlowResponse getContext(String state) {
+        return get("/api/v1/flow/context", state);
+    }
+
     public FlowResponse getSignIn(String state) {
         return get("/api/v1/flow/sign-in", state);
     }

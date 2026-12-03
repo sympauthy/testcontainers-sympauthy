@@ -169,6 +169,10 @@ Rules when extending:
   and `public` defaults to `false`. `AuthorizationResult.codeVerifier()` exposes the run's verifier, so
   a scenario can issue its own token request (`ExchangeCodeWithOwnTokenRequestIT`) — prefer that over
   opening the reserved `code_challenge` params.
+- **A step's `client()` comes from the session's context**, not the step body (the server stopped sending
+  it there): the registry reads `GET /api/v1/flow/context` lazily, once per run, and passes the client into
+  each resource's `fromMap`. Lazily, because the callback's `state` is the OAuth state, not the flow's. A
+  non-2xx context fails the run rather than answering `null`, which reads as "an administrator started it".
 - **Traversed steps accumulate on the flow**: `emit(...)` appends each `FlowStep` before notifying the
   listener, and `stepTypes()` exposes the path — the boilerplate-free way to assert on it.
   `StepListener` stays for reacting to a step as it happens.
@@ -191,7 +195,10 @@ Rules when extending:
   while the container still boots (the readiness printer only logs the errors).
 - **Sending vs. echoing:** the module only *sends* the nonce, extra authorize params and the client
   secret — those are verified Docker-free. Proving the server echoes/accepts them belongs in SympAuthy's
-  own integration tests, not here.
+  own integration tests, not here. More generally, **an IT never tests the server's implementation**
+  (what it stores, echoes, or decides — e.g. that an admin-started session names no client): it proves
+  only the module's side of the wire against a real server. How the module maps each server answer
+  (absent fields, `null`s) is a Docker-free unit test against `TestFlowServer`.
 
 ## Dependency versioning
 

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.text.ParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
 
     private static final String CLIENT_ID = "test-app";
+    private static final String CLIENT_NAME = "Test App";
     private static final String EMAIL = "ada@example.com";
     private static final String PASSWORD = "Str0ngP@ssw0rd!";
 
@@ -39,6 +41,7 @@ class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                 "claims", Map.of("email", Map.of("enabled", true)),
                 "clients", Map.of(registry.clientId(), Map.of(
                         "public", true,
+                        "display-name", CLIENT_NAME,
                         "authorizationFlow", registry.flowId(),
                         "allowed-grant-types", List.of("authorization_code"),
                         "allowed-scopes", List.of("openid"),
@@ -56,10 +59,18 @@ class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                 SympauthyContainer sympauthy = newContainer()
                         .withConfig(config(registry))
                         .withFlows(registry)) {
+            AtomicReference<SignUpFlowResource> signUpStep = new AtomicReference<>();
+            AtomicReference<SignInFlowResource> signInStep = new AtomicReference<>();
             InteractiveFlow signUp = registry.newFlow()
-                    .withSignUpHandler(configuration -> Map.of("email", EMAIL, "password", PASSWORD));
+                    .withSignUpHandler(configuration -> {
+                        signUpStep.set(configuration);
+                        return Map.of("email", EMAIL, "password", PASSWORD);
+                    });
             InteractiveFlow signIn = registry.newFlow()
-                    .withSignInHandler(configuration -> Credentials.of(EMAIL, PASSWORD));
+                    .withSignInHandler(configuration -> {
+                        signInStep.set(configuration);
+                        return Credentials.of(EMAIL, PASSWORD);
+                    });
             try {
                 sympauthy.start();
 
@@ -76,6 +87,10 @@ class SignInWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
 
                 assertEquals(signUpSubject, signInSubject,
                         "sign-in should authenticate the user created at sign-up");
+
+                // Each step names the client the session was started for, read from the session's context.
+                assertEquals(new ClientReference(CLIENT_ID, CLIENT_NAME), signUpStep.get().client());
+                assertEquals(new ClientReference(CLIENT_ID, CLIENT_NAME), signInStep.get().client());
             } catch (Throwable failure) {
                 System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
                 System.out.println(safeLogs(sympauthy));
