@@ -170,9 +170,11 @@ Rules when extending:
   a scenario can issue its own token request (`ExchangeCodeWithOwnTokenRequestIT`) — prefer that over
   opening the reserved `code_challenge` params.
 - **A step's `client()` comes from the session's context**, not the step body (the server stopped sending
-  it there): the registry reads `GET /api/v1/flow/context` lazily, once per run, and passes the client into
-  each resource's `fromMap`. Lazily, because the callback's `state` is the OAuth state, not the flow's. A
-  non-2xx context fails the run rather than answering `null`, which reads as "an administrator started it".
+  it there): the registry reads `GET /api/v1/flow/context` lazily, once per run, into one `SessionContext`
+  it passes to each resource's `fromMap` — a new context field is a change to that record, not to the
+  factories. Lazily, because the callback's `state` is the OAuth state, not the flow's, and after a page
+  records its step, so a missing handler still reports first. A non-2xx context fails the run rather than
+  answering a `null` client, which reads as "the context names none".
 - **Traversed steps accumulate on the flow**: `emit(...)` appends each `FlowStep` before notifying the
   listener, and `stepTypes()` exposes the path — the boilerplate-free way to assert on it.
   `StepListener` stays for reacting to a step as it happens.

@@ -10,8 +10,8 @@ import java.util.Map;
  *
  * <p>While the action is pending, {@link #action()} (e.g. {@code "enroll_mfa"}) is set and
  * {@link #redirectUrl()} is {@code null}; once already confirmed (or when there is no confirm step), only
- * {@link #redirectUrl()} is set. {@link #client()} comes from the session's context rather than the step: a
- * {@code null} one means an administrator, rather than a client, initiated the action.
+ * {@link #redirectUrl()} is set. {@link #client()} comes from the session's context rather than the step,
+ * and is {@code null} when the context names no client, as when an administrator initiated the action.
  */
 public final class ConfirmFlowResource {
 
@@ -30,10 +30,10 @@ public final class ConfirmFlowResource {
         this.raw = raw;
     }
 
-    static ConfirmFlowResource fromMap(Map<String, Object> map, ClientReference client) {
+    static ConfirmFlowResource fromMap(Map<String, Object> map, SessionContext context) {
         return new ConfirmFlowResource(
                 str(map.get("action")),
-                client,
+                context.client(),
                 str(map.get("cancel_url")),
                 str(map.get("redirect_url")),
                 map);
@@ -45,8 +45,8 @@ public final class ConfirmFlowResource {
     }
 
     /**
-     * The client that initiated the action, read from the session's context, or {@code null} when an
-     * administrator did.
+     * The client that initiated the action, read from the session's context, or {@code null} when the
+     * context names none, as when an administrator initiated it.
      */
     public ClientReference client() {
         return client;

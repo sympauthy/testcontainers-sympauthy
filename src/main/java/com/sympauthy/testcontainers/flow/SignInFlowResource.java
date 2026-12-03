@@ -46,7 +46,7 @@ public final class SignInFlowResource {
     }
 
     @SuppressWarnings("unchecked")
-    static SignInFlowResource fromMap(Map<String, Object> map, ClientReference client) {
+    static SignInFlowResource fromMap(Map<String, Object> map, SessionContext context) {
         Map<String, Object> password = asMap(map.get("password"));
         boolean passwordEnabled = map.get("password") instanceof Map<?, ?>;
 
@@ -76,7 +76,7 @@ public final class SignInFlowResource {
                 identifierClaims,
                 providers,
                 str(map.get("sign_up_redirect_url")),
-                client,
+                context.client(),
                 str(map.get("cancel_url")),
                 map);
     }
@@ -105,8 +105,8 @@ public final class SignInFlowResource {
     }
 
     /**
-     * The client the session was started for, read from the session's context, or {@code null} when none
-     * started it.
+     * The client the session was started for, read from the session's context, or {@code null} when the
+     * context names none, as when an administrator started the flow.
      */
     public ClientReference client() {
         return client;

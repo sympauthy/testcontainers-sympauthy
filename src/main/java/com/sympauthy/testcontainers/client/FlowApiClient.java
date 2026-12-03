@@ -36,8 +36,9 @@ public final class FlowApiClient {
 
     /**
      * {@code GET /api/v1/flow/context}: what frames every step of the session — the {@code client} it was
-     * started for (absent when an administrator started it) and the {@code ui_locales} the authorization
-     * request sent. It answers whatever the session has become, and never with a {@code redirect_url}.
+     * started for (absent when the session names none, as when an administrator started it) and the
+     * {@code ui_locales} the authorization request sent. It answers whatever the session has become, and
+     * never with a {@code redirect_url}.
      */
     public FlowResponse getContext(String state) {
         return get("/api/v1/flow/context", state);

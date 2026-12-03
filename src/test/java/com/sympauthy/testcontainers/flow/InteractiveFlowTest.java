@@ -621,18 +621,102 @@ class InteractiveFlowTest {
     }
 
     @Test
+    void readsTheSessionsContextAfreshForEachRunOfARegistry() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid")) {
+            AtomicReference<String> context = new AtomicReference<>(CLIENT_CONTEXT);
+            List<ClientReference> clients = new ArrayList<>();
+            SignInHandler signIn = resource -> {
+                clients.add(resource.client());
+                return Credentials.of("ada@example.com", "s3cret");
+            };
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("GET", "/api/v1/flow/context", request -> TestFlowServer.Response.json(200, context.get()));
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/callback?state=oauth&code=" + CODE)));
+            attach(registry, sympauthy);
+
+            registry.newFlow().withSignInHandler(signIn).run();
+            context.set(ADMINISTRATOR_CONTEXT);
+            registry.newFlow().withSignInHandler(signIn).run();
+
+            // The second run does not inherit the first run's client.
+            assertEquals(Arrays.asList(new ClientReference("test-app", "Test App"), null), clients);
+            assertEquals(2, sympauthy.requests("GET", "/api/v1/flow/context").size());
+        }
+    }
+
+    @Test
+    void readsTheClientOfTheSignUpStepFromTheContextAndANullDisplayNameWhereItGivesNone() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid")) {
+            AtomicReference<SignUpFlowResource> signUp = new AtomicReference<>();
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignUpHandler(resource -> {
+                        signUp.set(resource);
+                        return Map.of("email", "ada@example.com", "password", "s3cret");
+                    });
+
+            registerSympAuthy(sympauthy, registry);
+            routeContext(sympauthy, "{\"client\":{\"id\":\"test-app\"}}");
+            sympauthy.route("POST", "/api/v1/flow/sign-up", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/callback?state=oauth&code=" + CODE)));
+            attach(registry, sympauthy);
+
+            flow.run();
+
+            assertEquals(new ClientReference("test-app", null), signUp.get().client());
+        }
+    }
+
+    @Test
+    void reportsAConfirmWithoutAHandlerBeforeReadingTheSessionsContext() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .driveFrom(registry.frontendUrl() + "/confirm?state=" + FLOW_STATE,
+                            registry.frontendUrl() + "/mfa-return");
+
+            sympauthy.route("GET", "/api/v1/flow/context", request -> TestFlowServer.Response.json(401,
+                    "{\"error_code\":\"flow.state.invalid\"}"));
+            sympauthy.route("GET", "/api/v1/flow/confirm", request -> TestFlowServer.Response.json(200,
+                    "{\"action\":\"enroll_mfa\"}"));
+            attach(registry, sympauthy);
+
+            FlowException failure = assertThrows(FlowException.class, flow::drive);
+            assertTrue(failure.getMessage().contains("action enroll_mfa) but no withConfirmHandler"),
+                    failure.getMessage());
+            assertEquals(List.of(FlowStep.Type.CONFIRM), flow.stepTypes());
+            assertTrue(sympauthy.requests("GET", "/api/v1/flow/context").isEmpty());
+        }
+    }
+
+    @Test
+    void parsesTheSessionsContext() {
+        SessionContext context = SessionContext.fromMap(Map.of(
+                "client", Map.of("id", "test-app", "display_name", "Test App"),
+                "ui_locales", List.of("fr", "en")));
+
+        assertEquals(new ClientReference("test-app", "Test App"), context.client());
+        assertEquals(List.of("fr", "en"), context.uiLocales());
+        assertEquals(new SessionContext(null, List.of()), SessionContext.fromMap(Map.of()));
+    }
+
+    @Test
     void exposesTheCancelUrlOfEveryModelledStepAndNullWhereTheServerSentNone() {
         Map<String, Object> withCancel = Map.of("cancel_url", "http://sympauthy/api/v1/flow/cancel?state=s");
+        SessionContext context = new SessionContext(null, List.of());
 
-        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", SignInFlowResource.fromMap(withCancel, null).cancelUrl());
-        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", SignUpFlowResource.fromMap(withCancel, null).cancelUrl());
-        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", ConfirmFlowResource.fromMap(withCancel, null).cancelUrl());
-        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", TotpEnrollData.fromMap(withCancel, null).cancelUrl());
+        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", SignInFlowResource.fromMap(withCancel, context).cancelUrl());
+        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", SignUpFlowResource.fromMap(withCancel, context).cancelUrl());
+        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", ConfirmFlowResource.fromMap(withCancel, context).cancelUrl());
+        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", TotpEnrollData.fromMap(withCancel, context).cancelUrl());
 
-        assertNull(SignInFlowResource.fromMap(Map.of(), null).cancelUrl());
-        assertNull(SignUpFlowResource.fromMap(Map.of(), null).cancelUrl());
-        assertNull(ConfirmFlowResource.fromMap(Map.of(), null).cancelUrl());
-        assertNull(TotpEnrollData.fromMap(Map.of(), null).cancelUrl());
+        assertNull(SignInFlowResource.fromMap(Map.of(), context).cancelUrl());
+        assertNull(SignUpFlowResource.fromMap(Map.of(), context).cancelUrl());
+        assertNull(ConfirmFlowResource.fromMap(Map.of(), context).cancelUrl());
+        assertNull(TotpEnrollData.fromMap(Map.of(), context).cancelUrl());
     }
 
     @Test
