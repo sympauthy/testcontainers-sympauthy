@@ -75,18 +75,9 @@ class AdminApiWithBootstrapInvitationIT extends AbstractSympauthyContainerIT {
                 assertTrue(anonymous.statusCode() == 401 || anonymous.statusCode() == 403,
                         "admin API should reject an unauthenticated call, was: " + anonymous.statusCode());
             } catch (Throwable failure) {
-                System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
-                System.out.println(safeLogs(sympauthy));
+                dumpLogs(sympauthy);
                 throw failure;
             }
-        }
-    }
-
-    private static String safeLogs(SympauthyContainer sympauthy) {
-        try {
-            return sympauthy.getLogs();
-        } catch (RuntimeException e) {
-            return "(logs unavailable: " + e + ")";
         }
     }
 }

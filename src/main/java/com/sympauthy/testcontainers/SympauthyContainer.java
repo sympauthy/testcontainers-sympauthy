@@ -132,6 +132,9 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
     /** In-container paths of mounted config files, joined into {@code MICRONAUT_CONFIG_FILES}. */
     private final List<String> configFilePaths = new ArrayList<>();
 
+    /** The content of each inline config file, by its in-container path, kept for the unit tests to read. */
+    private final Map<String, String> inlineConfigContents = new LinkedHashMap<>();
+
     /** Monotonic counter used to give each mounted config file a unique in-container name. */
     private int configFileCounter = 0;
 
@@ -335,7 +338,13 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
         String target = CONFIG_DIR + "/inline-" + (configFileCounter++) + "." + format.extension;
         withCopyToContainer(Transferable.of(content), target);
         configFilePaths.add(target);
+        inlineConfigContents.put(target, content);
         return this;
+    }
+
+    /** The content written to the inline config file at {@code target}, or {@code null} when none was. */
+    String inlineConfigContent(String target) {
+        return inlineConfigContents.get(target);
     }
 
     /**
@@ -368,10 +377,11 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
      * <p>Only the {@code flows.<id>} definition is contributed here (applied via
      * {@link #withProperties(Map)}, so it wins over any flow config supplied through config files or
      * environment profiles without erasing the rest). The <b>client is yours to configure</b>: define a
-     * {@code clients.<id>} whose id is {@link InteractiveFlowRegistry#clientId()}, whose
-     * {@code authorizationFlow} is {@link InteractiveFlowRegistry#flowId()}, and whose
-     * {@code allowed-redirect-uris} includes {@link InteractiveFlowRegistry#redirectUri()} — along with
-     * the authentication method (e.g. password) and claims.
+     * {@code clients.<id>} whose id is {@link InteractiveFlowRegistry#clientId()}, whose {@code kind} is
+     * {@code first-party} or {@code third-party}, whose {@code authorizationFlow} is
+     * {@link InteractiveFlowRegistry#flowId()}, and whose {@code allowed-redirect-uris} includes
+     * {@link InteractiveFlowRegistry#redirectUri()} — along with the authentication method (e.g. password)
+     * and claims.
      *
      * <p>Because the flow's page URLs must be baked into SympAuthy's startup configuration, create the
      * registry (with {@link InteractiveFlowRegistry#forClient(Client)}) <em>before</em> calling this.
@@ -425,8 +435,10 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
     /**
      * Defines a public client, bound to the {@code admin} audience and wired to an
      * {@link InteractiveFlowRegistry} mock frontend, suitable for redeeming an admin bootstrap
-     * invitation through the interactive flow. Pair it with {@link #withAdmin()} (which supplies the
-     * {@code admin} audience, the {@code is_sympauthy_admin} claim and the scope-granting rule) and
+     * invitation through the interactive flow. It states {@code kind: first-party}, which the server
+     * requires of every client: a client of the {@code admin} audience, whose clients are first-party.
+     * Pair it with {@link #withAdmin()} (which supplies the {@code admin} audience, the
+     * {@code is_sympauthy_admin} claim and the scope-granting rule) and
      * {@link #withFlows(InteractiveFlowRegistry)}.
      *
      * <p>The generated {@code clients.<id>} (id {@link InteractiveFlowRegistry#clientId()}) uses the
@@ -447,6 +459,8 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
 
         Map<String, Object> client = new LinkedHashMap<>();
         client.put("audience", ADMIN_AUDIENCE);
+        // A client of the admin audience, whose clients are first-party.
+        client.put("kind", "first-party");
         client.put("public", true);
         client.put("authorizationFlow", registry.flowId());
         client.put("allowed-grant-types", List.of("authorization_code"));

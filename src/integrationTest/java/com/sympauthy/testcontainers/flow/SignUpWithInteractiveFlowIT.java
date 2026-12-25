@@ -36,16 +36,7 @@ class SignUpWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                         "by-password", Map.of("enabled", true),
                         "identifier-claims", List.of("email")),
                 "claims", Map.of("email", Map.of("enabled", true)),
-                "clients", Map.of(registry.clientId(), Map.of(
-                        "public", true,
-                        "authorizationFlow", registry.flowId(),
-                        "allowed-grant-types", List.of("authorization_code"),
-                        "allowed-scopes", List.of("openid"),
-                        // Pin the default scopes too: a client inherits them from
-                        // templates.clients.default.default-scopes otherwise, and the server refuses a
-                        // default scope that allowed-scopes does not allow (/authorize then 500s).
-                        "default-scopes", List.of("openid"),
-                        "allowed-redirect-uris", List.of(registry.redirectUri()))));
+                "clients", Map.of(registry.clientId(), registryClient(registry)));
     }
 
     @Test
@@ -94,18 +85,9 @@ class SignUpWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                         "id_token audience should be the client, was: " + claims.getAudience());
                 assertNotNull(claims.getSubject(), "id_token should identify a subject");
             } catch (Throwable failure) {
-                System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
-                System.out.println(safeLogs(sympauthy));
+                dumpLogs(sympauthy);
                 throw failure;
             }
-        }
-    }
-
-    private static String safeLogs(SympauthyContainer sympauthy) {
-        try {
-            return sympauthy.getLogs();
-        } catch (RuntimeException e) {
-            return "(logs unavailable: " + e + ")";
         }
     }
 }

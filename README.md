@@ -5,9 +5,9 @@ authorization server.
 
 It runs a real SympAuthy server in a Docker container so JVM tests can point the system under test at
 a genuine OIDC provider instead of a mock. It also ships a browser-free driver for SympAuthy's
-interactive login flow (sign-up, sign-in, claims, confirm, TOTP MFA) to obtain real authorization
-codes and tokens end to end. Test-only, and the only dependency you inherit is Testcontainers itself
-— the JSON parser it uses internally is shaded.
+interactive login flow (sign-up, sign-in, claims, confirm, consent, TOTP MFA) to obtain real
+authorization codes and tokens end to end. Test-only, and the only dependency you inherit is
+Testcontainers itself — the JSON parser it uses internally is shaded.
 
 ```java
 try (SympauthyContainer sympauthy = new SympauthyContainer()) {

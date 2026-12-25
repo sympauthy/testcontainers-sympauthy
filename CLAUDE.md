@@ -108,7 +108,8 @@ Built from the same escape hatches — no new channel:
   is SympAuthy's own `/admin/callback` — so it is **not** usable with the mock frontend. Use
   **`withAdminClient(registry, scopes…)`** instead: it generates an `admin`-audience public client wired
   to the frontend via `withConfig(Map)` and calls `registry.withScopes(...)` to keep client and
-  authorize request in sync.
+  authorize request in sync. It states `kind: first-party`, which the server requires of every client —
+  so does every client an IT declares, through `AbstractSympauthyContainerIT.registryClient(registry)`.
 - **`withBootstrapInvitation(id, audience[, claims])`** writes flat `invitations.<id>.*` program
   arguments and deliberately sets **no** `url-template`, so SympAuthy logs the raw `Token: <token>`.
   Invitations bind to an *audience*, not a client — never declare two for one audience in a single run
@@ -129,7 +130,8 @@ authorization code (and tokens) without a browser.
 
 **`InteractiveFlowRegistry` mocks the flow *frontend*, not a client.** It runs a
 `com.sun.net.httpserver.HttpServer` serving the flow's pages (`/sign-in`, `/sign-up`, `/confirm`,
-`/collect-claims`, `/validate-claims`, the four `mfa-*` pages, `/error`) plus the client's `/callback`.
+`/collect-claims`, `/validate-claims`, `/consent`, the four `mfa-*` pages, `/error`) plus the client's
+`/callback`.
 One registry hosts one `flows.<id>` definition and one client, but any number of `InteractiveFlow`s —
 each a single scripted run minted with `registry.newFlow()`. SympAuthy owns the orchestration: each
 Flow API response's `redirect_url` decides the next page, and a redirect-following HTTP client
@@ -156,8 +158,17 @@ Rules when extending:
   `clientId`/`flowId`/`scopes`, `attach`/`flowProperties`, dispatch routing); `InteractiveFlow` carries
   only per-run callbacks and delegates `run()` to `registry.run(this)`.
 - **Callbacks are segregated single-method interfaces** (`SignInHandler`, `SignUpHandler`,
-  `ClaimsHandler`, `ValidationCodeHandler`, `StepListener`, …), registered per flow. A page reached
-  without its handler throws; `StepListener` observes *every* page. Do not collapse the split.
+  `ClaimsHandler`, `ConfirmHandler`, `ConsentHandler`, `ValidationCodeHandler`, `StepListener`, …),
+  registered per flow. A page reached without its handler throws; `StepListener` observes *every* page.
+  Do not collapse the split.
+- **A page that asks the person to decide has no default answer.** The confirm and consent pages throw
+  `UnsupportedFlowStepException` when reached without their handler, so a test always states what the
+  person decides there. Only what decides nothing on the person's behalf gets a default — an MFA
+  selection the flow lets them skip, the TOTP enrollment code computed from the secret. A page whose
+  `GET` answers `redirect_url` alone asks nothing and is followed without a handler.
+- **Accepting consent sends back exactly the `scopes` the page listed** — the mock never sends another
+  list. What the server does with a stale or missing list is its own rule; `FlowApiClient.acceptConsent`
+  takes any list for a test driving the API by hand.
 - **Prefer `withAuthorizationParam(name, value)` over adding a named setter** for each new spec
   parameter (`claims`, `max_age`, `prompt`, …). It is applied *after* the computed parameters and
   url-encoded. `withNonce`/`withInvitationToken` stay as the ergonomic spelling for theirs.
@@ -178,10 +189,13 @@ Rules when extending:
 - **Traversed steps accumulate on the flow**: `emit(...)` appends each `FlowStep` before notifying the
   listener, and `stepTypes()` exposes the path — the boilerplate-free way to assert on it.
   `StepListener` stays for reacting to a step as it happens.
-- **Coverage:** password happy path, the confirm step, and TOTP MFA (auto-driven via the
+- **Coverage:** password happy path, the confirm and consent steps, and TOTP MFA (auto-driven via the
   dependency-free `Totp`). `/validate-claims` throws `UnsupportedFlowStepException` — the seam for a
-  future email/SMS-validation tier. `flowProperties()` **always** emits `confirm` and the four `mfa-*`
-  page URLs (harmless when off), so enabling MFA is just `container.withMfa()`.
+  future email/SMS-validation tier. `flowProperties()` **always** emits `confirm`, `consent` and the four
+  `mfa-*` page URLs, so enabling MFA is just `container.withMfa()`, and a third-party client needs no
+  flow setup of its own. Confirm and MFA go unused while their step is off; a declared consent page is
+  not inert — it is what `prompt=consent` reaches, where a flow without one answers `consent_required`,
+  so a scenario needing that answer cannot use the registry as is.
 - **Link-driven runs for server-initiated flows:** the test calls the entry point itself, then
   `driveFrom(startUrl, returnUrl)` + `drive()` → `FlowResult`/`FlowOutcome`. Such a flow
   resolves its pages from `templates.clients.default.authorization-flow`, so point that at the registry.
@@ -190,8 +204,8 @@ Rules when extending:
   path: absent → `SUCCESS`, `auth.interactive_flow_session.cancelled` → `CANCELED`, other → `FAILED`.
   `FlowResult.returnState()` reads the echoed `sympauthy_return_state`; asserting on it is the test's job.
 - **Leaving a flow follows the step's `cancel_url`** (a `GET` the server 303s to the hand-back), exposed as
-  `cancelUrl()` on the step resources. `ConfirmDecision.CANCEL` sends the browser there and fails the run
-  when the step offers none — never hand-build `/api/v1/flow/cancel`.
+  `cancelUrl()` on the step resources. `ConfirmDecision.CANCEL` and `ConsentDecision.DECLINE` send the
+  browser there and fail the run when the step offers none — never hand-build `/api/v1/flow/cancel`.
 - **Flow keys are flat and validated at startup** — `flows.<id>.{type, sign-in, sign-up, collect-claims,
   validate-claims, error}` must all be present, else `/authorize` returns HTTP 500 `config.invalid`
   while the container still boots (the readiness printer only logs the errors).

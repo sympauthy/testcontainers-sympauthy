@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.sympauthy.testcontainers.flow.FlowValues.str;
+
 /**
  * Parsed {@code GET /api/v1/flow/sign-in} response: what the server offers on the sign-in step. Passed
  * to a {@link SignInHandler} so a test can branch on what the server advertises (password identifiers,
@@ -128,9 +130,5 @@ public final class SignInFlowResource {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> asMap(Object value) {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
-    }
-
-    private static String str(Object value) {
-        return value == null ? null : value.toString();
     }
 }

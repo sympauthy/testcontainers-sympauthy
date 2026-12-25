@@ -66,7 +66,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
             clientToken = tokenClient.clientCredentials("users:mfa:write").accessToken();
             assertNotNull(clientToken, "client-credentials grant should yield a token");
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -103,7 +103,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
             assertEquals(RETURN_STATE, denied.returnState(), "the return should echo the return_state sent");
             assertEquals(List.of(FlowStep.Type.CONFIRM, FlowStep.Type.CANCEL), denied.stepTypes());
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -153,7 +153,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
             assertTrue(signIn.stepTypes().contains(FlowStep.Type.MFA),
                     "an enrolled user should face a TOTP challenge; path was: " + signIn.stepTypes());
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -206,26 +206,14 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
                 // flow, so point it at ours — otherwise it falls back to the built-in <root>/flow/* pages.
                 "templates", Map.of("clients", Map.of("default",
                         Map.of("authorization-flow", registry.flowId()))),
-                "clients", Map.of(registry.clientId(), Map.of(
-                        "secret", registry.clientSecret(),
-                        "authorizationFlow", registry.flowId(),
-                        "allowed-grant-types", List.of("authorization_code", "client_credentials"),
-                        "allowed-scopes", List.of("openid", "users:mfa:write"),
-                        "default-scopes", List.of("openid"),
-                        "allowed-redirect-uris", List.of(registry.redirectUri()),
-                        "return-uri", returnUri(registry))));
+                "clients", Map.of(registry.clientId(), client(registry)));
     }
 
-    private void dumpLogs() {
-        System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
-        System.out.println(safeLogs(sympauthy));
-    }
-
-    private static String safeLogs(SympauthyContainer sympauthy) {
-        try {
-            return sympauthy.getLogs();
-        } catch (RuntimeException e) {
-            return "(logs unavailable: " + e + ")";
-        }
+    private static Map<String, Object> client(InteractiveFlowRegistry registry) {
+        Map<String, Object> client = registryClient(registry);
+        client.put("allowed-grant-types", List.of("authorization_code", "client_credentials"));
+        client.put("allowed-scopes", List.of("openid", "users:mfa:write"));
+        client.put("return-uri", returnUri(registry));
+        return client;
     }
 }

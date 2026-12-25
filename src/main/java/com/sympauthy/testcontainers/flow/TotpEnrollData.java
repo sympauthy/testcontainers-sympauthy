@@ -2,6 +2,8 @@ package com.sympauthy.testcontainers.flow;
 
 import java.util.Map;
 
+import static com.sympauthy.testcontainers.flow.FlowValues.str;
+
 /**
  * Parsed {@code GET /api/v1/flow/mfa/totp/enroll} response: the shared secret a user must register in
  * their authenticator to enroll TOTP. {@link #secret()} is the Base32-encoded secret (feed it to
@@ -59,9 +61,5 @@ public final class TotpEnrollData {
     /** The full parsed response body. */
     public Map<String, Object> raw() {
         return raw;
-    }
-
-    private static String str(Object value) {
-        return value == null ? null : value.toString();
     }
 }

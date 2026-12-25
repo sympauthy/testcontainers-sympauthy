@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.sympauthy.testcontainers.flow.FlowValues.str;
+
 /**
  * Parsed {@code GET /api/v1/flow/sign-up} response: what the server asks for on the sign-up step. Passed
  * to a {@link SignUpHandler} so a test can build the field map from what the server advertises (the
@@ -107,9 +109,5 @@ public final class SignUpFlowResource {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> asMap(Object value) {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
-    }
-
-    private static String str(Object value) {
-        return value == null ? null : value.toString();
     }
 }

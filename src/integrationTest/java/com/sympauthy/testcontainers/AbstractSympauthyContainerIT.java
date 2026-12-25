@@ -1,11 +1,15 @@
 package com.sympauthy.testcontainers;
 
+import com.sympauthy.testcontainers.flow.InteractiveFlowRegistry;
 import org.testcontainers.utility.DockerImageName;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +47,41 @@ public abstract class AbstractSympauthyContainerIT {
                 ? new SympauthyContainer()
                 : new SympauthyContainer(
                         DockerImageName.parse(image).asCompatibleSubstituteFor(SympauthyContainer.DEFAULT_IMAGE_NAME));
+    }
+
+    /**
+     * The {@code clients.<id>} definition of the client {@code registry}'s flows authenticate as: a
+     * first-party client — public, or confidential with the registry's secret — on the registry's flow,
+     * using the authorization-code grant, allowing and defaulting to {@code openid}, and redirecting to
+     * the registry's callback. The map is mutable, so a scenario puts what its client adds or changes.
+     */
+    protected static Map<String, Object> registryClient(InteractiveFlowRegistry registry) {
+        Map<String, Object> client = new LinkedHashMap<>();
+        client.put("kind", "first-party");
+        if (registry.clientSecret() == null) {
+            client.put("public", true);
+        } else {
+            client.put("secret", registry.clientSecret());
+        }
+        client.put("authorizationFlow", registry.flowId());
+        client.put("allowed-grant-types", List.of("authorization_code"));
+        client.put("allowed-scopes", List.of("openid"));
+        // Pin the default scopes too: a client inherits them from templates.clients.default.default-scopes
+        // otherwise, and the server refuses a default scope that allowed-scopes does not allow (/authorize
+        // then 500s).
+        client.put("default-scopes", List.of("openid"));
+        client.put("allowed-redirect-uris", List.of(registry.redirectUri()));
+        return client;
+    }
+
+    /** Prints the container's logs, for a failed scenario to show what the server said; never throws itself. */
+    protected static void dumpLogs(SympauthyContainer sympauthy) {
+        System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
+        try {
+            System.out.println(sympauthy.getLogs());
+        } catch (RuntimeException e) {
+            System.out.println("(logs unavailable: " + e + ")");
+        }
     }
 
     /** Fetches the discovery document, asserting it is served and advertises the pinned issuer. */

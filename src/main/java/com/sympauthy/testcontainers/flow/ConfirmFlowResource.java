@@ -2,6 +2,8 @@ package com.sympauthy.testcontainers.flow;
 
 import java.util.Map;
 
+import static com.sympauthy.testcontainers.flow.FlowValues.str;
+
 /**
  * Parsed {@code GET /api/v1/flow/confirm} response: the action a client or an administrator initiated
  * on the signed-in user's behalf and asked them to approve. Passed to a {@link ConfirmHandler} so a
@@ -68,9 +70,5 @@ public final class ConfirmFlowResource {
     /** The full parsed response body. */
     public Map<String, Object> raw() {
         return raw;
-    }
-
-    private static String str(Object value) {
-        return value == null ? null : value.toString();
     }
 }
