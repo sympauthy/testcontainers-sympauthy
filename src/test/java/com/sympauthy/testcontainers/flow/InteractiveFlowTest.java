@@ -594,7 +594,6 @@ class InteractiveFlowTest {
             assertEquals(new ClientReference("test-app", "Test App"), consent.get().client());
             assertEquals(cancelUrl(sympauthy), consent.get().cancelUrl());
             assertEquals(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, consent.get().backUrl());
-            assertNull(consent.get().redirectUrl());
 
             assertEquals(FLOW_STATE, sympauthy.firstRequest("GET", "/api/v1/flow/consent").stateQueryParam());
             TestFlowServer.RecordedRequest accept = sympauthy.firstRequest("POST", "/api/v1/flow/consent");
@@ -668,6 +667,54 @@ class InteractiveFlowTest {
 
             FlowException failure = assertThrows(FlowException.class, flow::run);
             assertTrue(failure.getMessage().contains("no cancel_url"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void failsARunWhoseConsentPageTheServerRefuses() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile")) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .withConsentHandler(resource -> ConsentDecision.ACCEPT);
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(401,
+                    "{\"error_code\":\"flow.state.invalid\"}"));
+            attach(registry, sympauthy);
+
+            // A refusal is not a page listing no scopes: the run fails naming it, and no step is recorded.
+            FlowException failure = assertThrows(FlowException.class, flow::run);
+            assertTrue(failure.getMessage().contains("consent page (HTTP 401)"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("flow.state.invalid"), failure.getMessage());
+            assertEquals(List.of(FlowStep.Type.SIGN_IN), flow.stepTypes());
+            assertTrue(sympauthy.requests("POST", "/api/v1/flow/consent").isEmpty());
+        }
+    }
+
+    @Test
+    void failsARunWhoseConsentHandlerReturnsNoDecision() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile")) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .withConsentHandler(resource -> null);
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\"],\"cancel_url\":\"" + cancelUrl(sympauthy) + "\"}"));
+            attach(registry, sympauthy);
+
+            // No decision is neither answer: nothing is accepted, and the flow is not left either.
+            FlowException failure = assertThrows(FlowException.class, flow::run);
+            assertTrue(failure.getMessage().contains("consent handler returned no decision"), failure.getMessage());
+            assertEquals(List.of(FlowStep.Type.SIGN_IN, FlowStep.Type.CONSENT), flow.stepTypes());
+            assertTrue(sympauthy.requests("POST", "/api/v1/flow/consent").isEmpty());
+            assertTrue(sympauthy.requests("GET", "/api/v1/flow/cancel").isEmpty());
         }
     }
 

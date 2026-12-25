@@ -1,17 +1,19 @@
 package com.sympauthy.testcontainers.flow;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
+import static com.sympauthy.testcontainers.flow.FlowValues.str;
+import static com.sympauthy.testcontainers.flow.FlowValues.strings;
 
 /**
  * Parsed {@code GET /api/v1/flow/consent} response: the scopes an authorization asks the signed-in user to
  * consent to, all at once. Passed to a {@link ConsentHandler} so a test can {@link ConsentDecision#ACCEPT
  * accept} or {@link ConsentDecision#DECLINE decline} them, and assert on what the page listed.
  *
- * <p>While scopes wait for consent, {@link #scopes()} lists them and {@link #redirectUrl()} is {@code null};
- * once nothing waits, only {@link #redirectUrl()} is set and {@link #scopes()} is empty. {@link #client()}
- * comes from the session's context rather than the step.
+ * <p>A handler only meets the page while scopes wait for consent: once nothing does, the server answers
+ * with a {@code redirect_url} alone and the page is followed without one. {@link #client()} comes from the
+ * session's context rather than the step.
  */
 public final class ConsentFlowResource {
 
@@ -19,40 +21,29 @@ public final class ConsentFlowResource {
     private final ClientReference client;
     private final String cancelUrl;
     private final String backUrl;
-    private final String redirectUrl;
     private final Map<String, Object> raw;
 
     private ConsentFlowResource(List<String> scopes, ClientReference client, String cancelUrl, String backUrl,
-            String redirectUrl, Map<String, Object> raw) {
+            Map<String, Object> raw) {
         this.scopes = scopes;
         this.client = client;
         this.cancelUrl = cancelUrl;
         this.backUrl = backUrl;
-        this.redirectUrl = redirectUrl;
         this.raw = raw;
     }
 
     static ConsentFlowResource fromMap(Map<String, Object> map, SessionContext context) {
-        List<String> scopes = new ArrayList<>();
-        if (map.get("scopes") instanceof List<?> list) {
-            for (Object scope : list) {
-                if (scope != null) {
-                    scopes.add(scope.toString());
-                }
-            }
-        }
         return new ConsentFlowResource(
-                List.copyOf(scopes),
+                strings(map.get("scopes")),
                 context.client(),
                 str(map.get("cancel_url")),
                 str(map.get("back_url")),
-                str(map.get("redirect_url")),
                 map);
     }
 
     /**
      * The identifiers of the scopes the person is asked to consent to, in the order the server listed them.
-     * Accepting consents to every one of them; empty once nothing waits for consent.
+     * Accepting consents to every one of them.
      */
     public List<String> scopes() {
         return scopes;
@@ -80,17 +71,8 @@ public final class ConsentFlowResource {
         return backUrl;
     }
 
-    /** The URL the server points to when nothing waits for consent. */
-    public String redirectUrl() {
-        return redirectUrl;
-    }
-
     /** The full parsed response body. */
     public Map<String, Object> raw() {
         return raw;
-    }
-
-    private static String str(Object value) {
-        return value == null ? null : value.toString();
     }
 }

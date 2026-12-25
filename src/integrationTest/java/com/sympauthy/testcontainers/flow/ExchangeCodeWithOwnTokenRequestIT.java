@@ -59,7 +59,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
             sympauthy.start();
             tokenEndpoint = (String) JsonCodec.parseObject(fetchDiscovery(sympauthy)).get("token_endpoint");
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -86,7 +86,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
             form.put("client_id", publicRegistry.clientId());
             assertTokens(postToken(form));
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -101,7 +101,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
             form.put("client_secret", confidentialRegistry.clientSecret());
             assertTokens(postToken(form));
         } catch (Throwable failure) {
-            dumpLogs();
+            dumpLogs(sympauthy);
             throw failure;
         }
     }
@@ -155,30 +155,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
                         "identifier-claims", List.of("email")),
                 "claims", Map.of("email", Map.of("enabled", true)),
                 "clients", Map.of(
-                        publicRegistry.clientId(), Map.of(
-                                "kind", "first-party",
-                                "public", true,
-                                "authorizationFlow", publicRegistry.flowId(),
-                                "allowed-grant-types", List.of("authorization_code"),
-                                "allowed-scopes", List.of("openid"),
-                                "default-scopes", List.of("openid"),
-                                "allowed-redirect-uris", List.of(publicRegistry.redirectUri())),
-                        confidentialRegistry.clientId(), Map.of(
-                                "kind", "first-party",
-                                "secret", confidentialRegistry.clientSecret(),
-                                "authorizationFlow", confidentialRegistry.flowId(),
-                                "allowed-grant-types", List.of("authorization_code"),
-                                "allowed-scopes", List.of("openid"),
-                                "default-scopes", List.of("openid"),
-                                "allowed-redirect-uris", List.of(confidentialRegistry.redirectUri()))));
-    }
-
-    private void dumpLogs() {
-        System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
-        try {
-            System.out.println(sympauthy.getLogs());
-        } catch (RuntimeException e) {
-            System.out.println("(logs unavailable: " + e + ")");
-        }
+                        publicRegistry.clientId(), registryClient(publicRegistry),
+                        confidentialRegistry.clientId(), registryClient(confidentialRegistry)));
     }
 }

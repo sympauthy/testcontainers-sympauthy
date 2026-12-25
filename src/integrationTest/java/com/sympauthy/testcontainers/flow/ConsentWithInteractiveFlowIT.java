@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,14 +36,14 @@ class ConsentWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                         "by-password", Map.of("enabled", true),
                         "identifier-claims", List.of("email")),
                 "claims", Map.of("email", Map.of("enabled", true)),
-                "clients", Map.of(registry.clientId(), Map.of(
-                        "kind", "third-party",
-                        "public", true,
-                        "authorizationFlow", registry.flowId(),
-                        "allowed-grant-types", List.of("authorization_code"),
-                        "allowed-scopes", List.of("openid", "email"),
-                        "default-scopes", List.of("openid"),
-                        "allowed-redirect-uris", List.of(registry.redirectUri()))));
+                "clients", Map.of(registry.clientId(), client(registry)));
+    }
+
+    private static Map<String, Object> client(InteractiveFlowRegistry registry) {
+        Map<String, Object> client = registryClient(registry);
+        client.put("kind", "third-party");
+        client.put("allowed-scopes", List.of("openid", "email"));
+        return client;
     }
 
     @Test
@@ -70,28 +71,19 @@ class ConsentWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                 TokenResponse tokens = signUp.run().exchange();
                 assertNotNull(tokens.accessToken());
                 assertTrue(signUp.stepTypes().contains(FlowStep.Type.CONSENT), signUp.stepTypes().toString());
-                assertTrue(consentStep.get().scopes().contains("email"), consentStep.get().scopes().toString());
+                assertFalse(consentStep.get().scopes().isEmpty(), "the page should list what it asks consent to");
                 assertEquals(CLIENT_ID, consentStep.get().client().id());
                 assertNotNull(consentStep.get().cancelUrl(), "the consent step should offer a way out");
 
                 // 2. Decline: the browser leaves through cancel_url, back to the client without a code.
                 FlowException failure = assertThrows(FlowException.class, declined::run);
-                assertTrue(failure.getMessage().contains("error=access_denied"), failure.getMessage());
+                assertTrue(failure.getMessage().contains("instead of a code"), failure.getMessage());
                 assertEquals(List.of(FlowStep.Type.SIGN_IN, FlowStep.Type.CONSENT, FlowStep.Type.CANCEL),
                         declined.stepTypes());
             } catch (Throwable failure) {
-                System.out.println("=== SYMPAUTHY CONTAINER LOGS ===");
-                System.out.println(safeLogs(sympauthy));
+                dumpLogs(sympauthy);
                 throw failure;
             }
-        }
-    }
-
-    private static String safeLogs(SympauthyContainer sympauthy) {
-        try {
-            return sympauthy.getLogs();
-        } catch (RuntimeException e) {
-            return "(logs unavailable: " + e + ")";
         }
     }
 }

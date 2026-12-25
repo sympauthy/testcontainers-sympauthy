@@ -109,7 +109,7 @@ Built from the same escape hatches — no new channel:
   **`withAdminClient(registry, scopes…)`** instead: it generates an `admin`-audience public client wired
   to the frontend via `withConfig(Map)` and calls `registry.withScopes(...)` to keep client and
   authorize request in sync. It states `kind: first-party`, which the server requires of every client —
-  so does every client an IT declares.
+  so does every client an IT declares, through `AbstractSympauthyContainerIT.registryClient(registry)`.
 - **`withBootstrapInvitation(id, audience[, claims])`** writes flat `invitations.<id>.*` program
   arguments and deliberately sets **no** `url-template`, so SympAuthy logs the raw `Token: <token>`.
   Invitations bind to an *audience*, not a client — never declare two for one audience in a single run
@@ -192,8 +192,10 @@ Rules when extending:
 - **Coverage:** password happy path, the confirm and consent steps, and TOTP MFA (auto-driven via the
   dependency-free `Totp`). `/validate-claims` throws `UnsupportedFlowStepException` — the seam for a
   future email/SMS-validation tier. `flowProperties()` **always** emits `confirm`, `consent` and the four
-  `mfa-*` page URLs (harmless when off), so enabling MFA is just `container.withMfa()`, and a
-  third-party client needs no flow setup of its own.
+  `mfa-*` page URLs, so enabling MFA is just `container.withMfa()`, and a third-party client needs no
+  flow setup of its own. Confirm and MFA go unused while their step is off; a declared consent page is
+  not inert — it is what `prompt=consent` reaches, where a flow without one answers `consent_required`,
+  so a scenario needing that answer cannot use the registry as is.
 - **Link-driven runs for server-initiated flows:** the test calls the entry point itself, then
   `driveFrom(startUrl, returnUrl)` + `drive()` → `FlowResult`/`FlowOutcome`. Such a flow
   resolves its pages from `templates.clients.default.authorization-flow`, so point that at the registry.

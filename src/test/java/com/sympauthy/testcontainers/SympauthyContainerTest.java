@@ -239,6 +239,10 @@ class SympauthyContainerTest {
             assertFalse(
                     command.stream().anyMatch(part -> part.startsWith("-clients.")),
                     command.toString());
+            // The server requires every client to state its kind.
+            String content = container.inlineConfigContent("/config/inline-0.json");
+            assertTrue(content.contains("\"admin-app\":{\"audience\":\"admin\",\"kind\":\"first-party\""),
+                    content);
         }
     }
 
@@ -258,7 +262,8 @@ class SympauthyContainerTest {
 
             // The frontend serves them, SympAuthy requires the consent key once the flow serves a client whose
             // authorization asks for consent, and the four MFA keys once MFA is on, so withFlows always declares
-            // the confirm + consent + MFA page URLs (harmless when their step is off).
+            // the confirm + consent + MFA page URLs. Confirm and MFA go unused while their step is off; a
+            // declared consent page is what prompt=consent reaches instead of consent_required.
             List<String> command = commandOf(new SympauthyContainer().withFlows(registry));
             for (String key : List.of("confirm", "consent", "mfa-selection-for-enrollment", "mfa-selection-for-challenge",
                     "mfa-totp-enroll", "mfa-totp-challenge")) {

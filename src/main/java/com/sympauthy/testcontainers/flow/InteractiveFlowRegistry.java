@@ -215,8 +215,9 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
      * supplied via config files or environment profiles, without disturbing the rest of it.
      *
      * <p>The client is <em>yours</em> to configure: define a {@code clients.<id>} whose id is
-     * {@link #clientId()}, whose {@code authorizationFlow} is {@link #flowId()}, and whose
-     * {@code allowed-redirect-uris} includes {@link #redirectUri()}.
+     * {@link #clientId()}, whose {@code kind} is {@code first-party} or {@code third-party}, whose
+     * {@code authorizationFlow} is {@link #flowId()}, and whose {@code allowed-redirect-uris} includes
+     * {@link #redirectUri()}.
      */
     public Map<String, String> flowProperties() {
         Map<String, String> properties = new LinkedHashMap<>();
@@ -229,8 +230,10 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         properties.put(flow + "error", pageUrl("error"));
         // The frontend serves the confirm, consent and MFA pages too, so always declare them: confirm is
         // optional server-side, consent is mandatory once the flow serves a client whose authorization asks
-        // for consent, and the four MFA keys are mandatory once MFA is enabled — each harmless (unused) when
-        // its step is off.
+        // for consent, and the four MFA keys are mandatory once MFA is enabled. Confirm and MFA go unused
+        // while their step is off; consent does not: declared, it is the page prompt=consent reaches,
+        // where a flow without one answers consent_required. Like every key here, it overrides the
+        // caller's own.
         properties.put(flow + "confirm", pageUrl("confirm"));
         properties.put(flow + "consent", pageUrl("consent"));
         properties.put(flow + "mfa-selection-for-enrollment", pageUrl("mfa-selection-for-enrollment"));
@@ -453,20 +456,18 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
                     + response.get("action") + ") but no withConfirmHandler(...) was configured");
         }
         ConfirmFlowResource resource = ConfirmFlowResource.fromMap(response.body(), sessionContext(state));
-        if (active.confirmHandler.decide(resource) == ConfirmDecision.CANCEL) {
-            if (resource.cancelUrl() == null) {
-                throw new FlowException("The confirm handler declined, but the confirm step offers no"
-                        + " cancel_url: the server offers no way out of this step");
-            }
-            emit(FlowStep.Type.CANCEL, Map.of());
-            // The browser leaves through the server, which redirects it to wherever the session hands back.
-            return resource.cancelUrl();
-        }
-        return requireRedirect(api.confirm(state), "confirm");
+        return switch (decided(active.confirmHandler.decide(resource), "confirm")) {
+            case CONFIRM -> requireRedirect(api.confirm(state), "confirm");
+            case CANCEL -> leaveThrough(resource.cancelUrl(), "confirm");
+        };
     }
 
     private String consentPage(String state) {
         FlowResponse response = api.getConsent(state);
+        if (response.statusCode() / 100 != 2) {
+            throw new FlowException("Could not read the consent page (HTTP " + response.statusCode() + "): "
+                    + response.body());
+        }
         if (response.redirectUrl() != null) {
             return response.redirectUrl(); // nothing waits for consent: continue to the next step
         }
@@ -476,16 +477,32 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
                     + response.get("scopes") + ") but no withConsentHandler(...) was configured");
         }
         ConsentFlowResource resource = ConsentFlowResource.fromMap(response.body(), sessionContext(state));
-        if (active.consentHandler.decide(resource) == ConsentDecision.DECLINE) {
-            if (resource.cancelUrl() == null) {
-                throw new FlowException("The consent handler declined, but the consent step offers no"
-                        + " cancel_url: the server offers no way out of this step");
-            }
-            emit(FlowStep.Type.CANCEL, Map.of());
-            return resource.cancelUrl();
+        return switch (decided(active.consentHandler.decide(resource), "consent")) {
+            // Accepting sends back exactly the scopes the page was given.
+            case ACCEPT -> requireRedirect(api.acceptConsent(state, resource.scopes()), "consent");
+            case DECLINE -> leaveThrough(resource.cancelUrl(), "consent");
+        };
+    }
+
+    /** The decision a handler returned, failing the run when it returned none rather than reading it as either. */
+    private static <D> D decided(D decision, String step) {
+        if (decision == null) {
+            throw new FlowException("The " + step + " handler returned no decision");
         }
-        // Accepting sends back exactly the scopes the page was given.
-        return requireRedirect(api.acceptConsent(state, resource.scopes()), "consent");
+        return decision;
+    }
+
+    /**
+     * Leaves the flow from a step through its {@code cancel_url}: the browser goes through the server, which
+     * redirects it to wherever the session hands back.
+     */
+    private String leaveThrough(String cancelUrl, String step) {
+        if (cancelUrl == null) {
+            throw new FlowException("The " + step + " handler declined, but the " + step + " step offers no"
+                    + " cancel_url: the server offers no way out of this step");
+        }
+        emit(FlowStep.Type.CANCEL, Map.of());
+        return cancelUrl;
     }
 
     private String mfaEnrollmentSelectionPage(String state) {
