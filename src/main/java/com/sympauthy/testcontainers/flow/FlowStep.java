@@ -15,11 +15,13 @@ public record FlowStep(Type type, Map<String, Object> data) {
         SIGN_UP,
         /** A signed-in user must approve (or cancel) an action a client or admin initiated on their behalf. */
         CONFIRM,
+        /** A signed-in user must accept (or decline) the scopes an authorization asks their consent to. */
+        CONSENT,
         /** An MFA step: choosing a method or enrolling/challenging TOTP. */
         MFA,
         CLAIMS,
         VALIDATION,
-        /** Terminal: the user cancelled the flow (e.g. denied a {@link #CONFIRM}). */
+        /** Terminal: the user cancelled the flow (e.g. denied a {@link #CONFIRM} or a {@link #CONSENT}). */
         CANCEL,
         COMPLETED
     }

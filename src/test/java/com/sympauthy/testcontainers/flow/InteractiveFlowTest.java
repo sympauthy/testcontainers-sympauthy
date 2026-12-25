@@ -564,6 +564,140 @@ class InteractiveFlowTest {
     }
 
     @Test
+    void acceptsAConsentBySendingBackTheScopesThePageListed() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile", "email")) {
+            AtomicReference<ConsentFlowResource> consent = new AtomicReference<>();
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .withConsentHandler(resource -> {
+                        consent.set(resource);
+                        return ConsentDecision.ACCEPT;
+                    });
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            // Not the scopes the authorization requested: the page lists only those waiting for consent.
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\",\"email\"],\"cancel_url\":\"" + cancelUrl(sympauthy) + "\","
+                            + "\"back_url\":\"" + registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE + "\"}"));
+            sympauthy.route("POST", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/callback?state=oauth&code=" + CODE)));
+            attach(registry, sympauthy);
+
+            assertEquals(CODE, flow.run().code());
+
+            assertEquals(List.of(FlowStep.Type.SIGN_IN, FlowStep.Type.CONSENT, FlowStep.Type.COMPLETED),
+                    flow.stepTypes());
+            assertEquals(List.of("profile", "email"), consent.get().scopes());
+            assertEquals(new ClientReference("test-app", "Test App"), consent.get().client());
+            assertEquals(cancelUrl(sympauthy), consent.get().cancelUrl());
+            assertEquals(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, consent.get().backUrl());
+            assertNull(consent.get().redirectUrl());
+
+            assertEquals(FLOW_STATE, sympauthy.firstRequest("GET", "/api/v1/flow/consent").stateQueryParam());
+            TestFlowServer.RecordedRequest accept = sympauthy.firstRequest("POST", "/api/v1/flow/consent");
+            assertEquals("State " + FLOW_STATE, accept.headers().get("Authorization"));
+            assertEquals("{\"scopes\":[\"profile\",\"email\"]}", accept.body());
+        }
+    }
+
+    @Test
+    void continuesPastAConsentPageThatNothingWaitsOn() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid")) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"));
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/callback?state=oauth&code=" + CODE)));
+            attach(registry, sympauthy);
+
+            // No handler is needed where the page asks nothing.
+            assertEquals(CODE, flow.run().code());
+            assertEquals(List.of(FlowStep.Type.SIGN_IN, FlowStep.Type.COMPLETED), flow.stepTypes());
+            assertTrue(sympauthy.requests("POST", "/api/v1/flow/consent").isEmpty());
+        }
+    }
+
+    @Test
+    void failsARunWhoseAuthorizationIsDeclinedAtAConsent() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile")) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .withConsentHandler(resource -> ConsentDecision.DECLINE);
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\"],\"cancel_url\":\"" + cancelUrl(sympauthy) + "\"}"));
+            sympauthy.route("GET", "/api/v1/flow/cancel", request -> TestFlowServer.Response.seeOther(
+                    registry.redirectUri() + "?error=access_denied&state="
+                            + sympauthy.firstRequest("GET", "/api/oauth2/authorize").stateQueryParam()));
+            attach(registry, sympauthy);
+
+            FlowException failure = assertThrows(FlowException.class, flow::run);
+
+            assertTrue(failure.getMessage().contains("error=access_denied"), failure.getMessage());
+            assertEquals(List.of(FlowStep.Type.SIGN_IN, FlowStep.Type.CONSENT, FlowStep.Type.CANCEL),
+                    flow.stepTypes());
+            assertTrue(sympauthy.requests("POST", "/api/v1/flow/consent").isEmpty());
+        }
+    }
+
+    @Test
+    void failsToDeclineAConsentThatOffersNoCancelUrl() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile")) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .withConsentHandler(resource -> ConsentDecision.DECLINE);
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.frontendUrl() + "/consent?state=" + FLOW_STATE)));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\"]}"));
+            attach(registry, sympauthy);
+
+            FlowException failure = assertThrows(FlowException.class, flow::run);
+            assertTrue(failure.getMessage().contains("no cancel_url"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void reportsAConsentWithoutAHandlerBeforeReadingTheSessionsContext() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid", "profile")) {
+            InteractiveFlow flow = registry.newFlow();
+
+            registerSympAuthy(sympauthy, registry);
+            // A session the person already signed in to: authorize goes straight to the consent page.
+            sympauthy.route("GET", "/api/oauth2/authorize", request ->
+                    TestFlowServer.Response.seeOther(registry.frontendUrl() + "/consent?state=" + FLOW_STATE));
+            sympauthy.route("GET", "/api/v1/flow/context", request -> TestFlowServer.Response.json(401,
+                    "{\"error_code\":\"flow.state.invalid\"}"));
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\"]}"));
+            attach(registry, sympauthy);
+
+            // No default answer: a page asking the person a decision fails the run without its handler.
+            UnsupportedFlowStepException failure = assertThrows(UnsupportedFlowStepException.class, flow::run);
+            assertTrue(failure.getMessage().contains("scopes [profile]) but no withConsentHandler"),
+                    failure.getMessage());
+            assertEquals(List.of(FlowStep.Type.CONSENT), flow.stepTypes());
+            assertTrue(sympauthy.requests("GET", "/api/v1/flow/context").isEmpty());
+            assertTrue(sympauthy.requests("POST", "/api/v1/flow/consent").isEmpty());
+        }
+    }
+
+    @Test
     void readsTheClientOfEveryStepOfARunFromOneReadOfTheSessionsContext() {
         try (TestFlowServer sympauthy = new TestFlowServer();
                 InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app")).withScopes("openid")) {
@@ -712,11 +846,13 @@ class InteractiveFlowTest {
         assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", SignUpFlowResource.fromMap(withCancel, context).cancelUrl());
         assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", ConfirmFlowResource.fromMap(withCancel, context).cancelUrl());
         assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", TotpEnrollData.fromMap(withCancel, context).cancelUrl());
+        assertEquals("http://sympauthy/api/v1/flow/cancel?state=s", ConsentFlowResource.fromMap(withCancel, context).cancelUrl());
 
         assertNull(SignInFlowResource.fromMap(Map.of(), context).cancelUrl());
         assertNull(SignUpFlowResource.fromMap(Map.of(), context).cancelUrl());
         assertNull(ConfirmFlowResource.fromMap(Map.of(), context).cancelUrl());
         assertNull(TotpEnrollData.fromMap(Map.of(), context).cancelUrl());
+        assertNull(ConsentFlowResource.fromMap(Map.of(), context).cancelUrl());
     }
 
     @Test

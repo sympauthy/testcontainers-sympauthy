@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -76,6 +78,29 @@ public final class FlowApiClient {
     /** {@code POST /api/v1/flow/confirm} (bodyless): approves the pending action. */
     public FlowResponse confirm(String state) {
         return post("/api/v1/flow/confirm", state);
+    }
+
+    /**
+     * {@code GET /api/v1/flow/consent}: the {@code scopes} the person is asked to consent to, all at once,
+     * with the step's {@code cancel_url} and {@code back_url} — or a {@code redirect_url} alone when nothing
+     * waits for their consent.
+     */
+    public FlowResponse getConsent(String state) {
+        return get("/api/v1/flow/consent", state);
+    }
+
+    /**
+     * {@code POST /api/v1/flow/consent}: accepts every scope the consent step asks about, sending back the
+     * {@code scopes} the page was given. The server refuses a list leaving out a scope the step now asks
+     * with {@code flow.consent.scopes_changed}, and a {@code null} list (no {@code scopes} in the body) with
+     * {@code flow.consent.missing_scopes}.
+     */
+    public FlowResponse acceptConsent(String state, List<String> scopes) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (scopes != null) {
+            body.put("scopes", scopes);
+        }
+        return post("/api/v1/flow/consent", state, body);
     }
 
     /** {@code GET /api/v1/flow/mfa/enrollment}: the enrollable MFA methods (or an auto-redirect to one). */

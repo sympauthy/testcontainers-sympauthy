@@ -63,8 +63,8 @@ import java.util.Set;
  * }</pre>
  *
  * <p>Register only the callbacks each flow reaches — each is an independent functional interface. It
- * covers the password happy path (sign-in/sign-up → collect claims → code), the confirm step, and TOTP
- * MFA enrollment/challenge; email/SMS claim validation raises
+ * covers the password happy path (sign-in/sign-up → collect claims → code), the confirm and consent
+ * steps, and TOTP MFA enrollment/challenge; email/SMS claim validation raises
  * {@link UnsupportedFlowStepException}. The authorize/token endpoints are discovered from
  * {@code /.well-known/openid-configuration}, and the authorization code is captured by the frontend's
  * own {@code /callback} page.
@@ -227,10 +227,12 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         properties.put(flow + "collect-claims", pageUrl("collect-claims"));
         properties.put(flow + "validate-claims", pageUrl("validate-claims"));
         properties.put(flow + "error", pageUrl("error"));
-        // The frontend serves the confirm and MFA pages too, so always declare them: confirm is optional
-        // server-side, and the four MFA keys are mandatory once MFA is enabled and harmless (unused) when
-        // it is not.
+        // The frontend serves the confirm, consent and MFA pages too, so always declare them: confirm is
+        // optional server-side, consent is mandatory once the flow serves a client whose authorization asks
+        // for consent, and the four MFA keys are mandatory once MFA is enabled — each harmless (unused) when
+        // its step is off.
         properties.put(flow + "confirm", pageUrl("confirm"));
+        properties.put(flow + "consent", pageUrl("consent"));
         properties.put(flow + "mfa-selection-for-enrollment", pageUrl("mfa-selection-for-enrollment"));
         properties.put(flow + "mfa-selection-for-challenge", pageUrl("mfa-selection-for-challenge"));
         properties.put(flow + "mfa-totp-enroll", pageUrl("mfa-totp-enroll"));
@@ -359,6 +361,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
             switch (name) {
                 case "sign-in", "sign-up" -> respondRedirect(exchange, authenticatePage(state));
                 case "confirm" -> respondRedirect(exchange, confirmPage(state));
+                case "consent" -> respondRedirect(exchange, consentPage(state));
                 case "collect-claims" -> respondRedirect(exchange, collectClaimsPage(state));
                 case "validate-claims" -> respondRedirect(exchange, validateClaimsPage(state));
                 case "mfa-selection-for-enrollment" -> respondRedirect(exchange, mfaEnrollmentSelectionPage(state));
@@ -460,6 +463,29 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
             return resource.cancelUrl();
         }
         return requireRedirect(api.confirm(state), "confirm");
+    }
+
+    private String consentPage(String state) {
+        FlowResponse response = api.getConsent(state);
+        if (response.redirectUrl() != null) {
+            return response.redirectUrl(); // nothing waits for consent: continue to the next step
+        }
+        emit(FlowStep.Type.CONSENT, response.body());
+        if (active.consentHandler == null) {
+            throw new UnsupportedFlowStepException("Flow reached the consent page (scopes "
+                    + response.get("scopes") + ") but no withConsentHandler(...) was configured");
+        }
+        ConsentFlowResource resource = ConsentFlowResource.fromMap(response.body(), sessionContext(state));
+        if (active.consentHandler.decide(resource) == ConsentDecision.DECLINE) {
+            if (resource.cancelUrl() == null) {
+                throw new FlowException("The consent handler declined, but the consent step offers no"
+                        + " cancel_url: the server offers no way out of this step");
+            }
+            emit(FlowStep.Type.CANCEL, Map.of());
+            return resource.cancelUrl();
+        }
+        // Accepting sends back exactly the scopes the page was given.
+        return requireRedirect(api.acceptConsent(state, resource.scopes()), "consent");
     }
 
     private String mfaEnrollmentSelectionPage(String state) {

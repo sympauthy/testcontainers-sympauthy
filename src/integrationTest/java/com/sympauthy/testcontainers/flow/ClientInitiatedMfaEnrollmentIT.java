@@ -207,6 +207,7 @@ class ClientInitiatedMfaEnrollmentIT extends AbstractSympauthyContainerIT {
                 "templates", Map.of("clients", Map.of("default",
                         Map.of("authorization-flow", registry.flowId()))),
                 "clients", Map.of(registry.clientId(), Map.of(
+                        "kind", "first-party",
                         "secret", registry.clientSecret(),
                         "authorizationFlow", registry.flowId(),
                         "allowed-grant-types", List.of("authorization_code", "client_credentials"),

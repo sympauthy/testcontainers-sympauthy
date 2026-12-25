@@ -37,6 +37,7 @@ class SignUpWithInteractiveFlowIT extends AbstractSympauthyContainerIT {
                         "identifier-claims", List.of("email")),
                 "claims", Map.of("email", Map.of("enabled", true)),
                 "clients", Map.of(registry.clientId(), Map.of(
+                        "kind", "first-party",
                         "public", true,
                         "authorizationFlow", registry.flowId(),
                         "allowed-grant-types", List.of("authorization_code"),

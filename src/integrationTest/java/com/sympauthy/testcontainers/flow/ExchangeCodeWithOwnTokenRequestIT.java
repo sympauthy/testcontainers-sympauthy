@@ -156,6 +156,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
                 "claims", Map.of("email", Map.of("enabled", true)),
                 "clients", Map.of(
                         publicRegistry.clientId(), Map.of(
+                                "kind", "first-party",
                                 "public", true,
                                 "authorizationFlow", publicRegistry.flowId(),
                                 "allowed-grant-types", List.of("authorization_code"),
@@ -163,6 +164,7 @@ class ExchangeCodeWithOwnTokenRequestIT extends AbstractSympauthyContainerIT {
                                 "default-scopes", List.of("openid"),
                                 "allowed-redirect-uris", List.of(publicRegistry.redirectUri())),
                         confidentialRegistry.clientId(), Map.of(
+                                "kind", "first-party",
                                 "secret", confidentialRegistry.clientSecret(),
                                 "authorizationFlow", confidentialRegistry.flowId(),
                                 "allowed-grant-types", List.of("authorization_code"),

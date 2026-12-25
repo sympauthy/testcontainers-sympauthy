@@ -30,6 +30,7 @@ public final class InteractiveFlow {
     SignInHandler signInHandler;
     SignUpHandler signUpHandler;
     ConfirmHandler confirmHandler;
+    ConsentHandler consentHandler;
     ClaimsHandler claimsHandler;
     ValidationCodeHandler validationCodeHandler;
     TotpEnrollmentHandler totpEnrollmentHandler;
@@ -75,6 +76,16 @@ public final class InteractiveFlow {
     /** Decides whether to approve or cancel the action at a {@link FlowStep.Type#CONFIRM confirm} step. */
     public InteractiveFlow withConfirmHandler(ConfirmHandler handler) {
         this.confirmHandler = handler;
+        return this;
+    }
+
+    /**
+     * Decides whether to accept or decline the scopes at a {@link FlowStep.Type#CONSENT consent} step. Like
+     * the confirm step, the consent step has no default answer: a run that reaches it without this handler
+     * fails.
+     */
+    public InteractiveFlow withConsentHandler(ConsentHandler handler) {
+        this.consentHandler = handler;
         return this;
     }
 

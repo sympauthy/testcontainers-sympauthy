@@ -252,14 +252,15 @@ class SympauthyContainerTest {
     }
 
     @Test
-    void withFlowsAlwaysDeclaresTheConfirmAndMfaPageKeys() {
+    void withFlowsAlwaysDeclaresTheConfirmConsentAndMfaPageKeys() {
         try (InteractiveFlowRegistry registry =
                         InteractiveFlowRegistry.forClient(Client.publicClient("app")).withFlowId("f")) {
 
-            // The frontend serves them and SympAuthy requires the four MFA keys once MFA is on, so withFlows
-            // always declares the confirm + MFA page URLs (harmless when MFA is off).
+            // The frontend serves them, SympAuthy requires the consent key once the flow serves a client whose
+            // authorization asks for consent, and the four MFA keys once MFA is on, so withFlows always declares
+            // the confirm + consent + MFA page URLs (harmless when their step is off).
             List<String> command = commandOf(new SympauthyContainer().withFlows(registry));
-            for (String key : List.of("confirm", "mfa-selection-for-enrollment", "mfa-selection-for-challenge",
+            for (String key : List.of("confirm", "consent", "mfa-selection-for-enrollment", "mfa-selection-for-challenge",
                     "mfa-totp-enroll", "mfa-totp-challenge")) {
                 assertTrue(
                         command.stream().anyMatch(part -> part.startsWith("-flows.f." + key + "=http://localhost:")),

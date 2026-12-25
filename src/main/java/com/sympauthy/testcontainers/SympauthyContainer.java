@@ -425,7 +425,8 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
     /**
      * Defines a public client, bound to the {@code admin} audience and wired to an
      * {@link InteractiveFlowRegistry} mock frontend, suitable for redeeming an admin bootstrap
-     * invitation through the interactive flow. Pair it with {@link #withAdmin()} (which supplies the
+     * invitation through the interactive flow. It states {@code kind: first-party}, the server's own
+     * console being one of the audience's own clients, which the server requires of every client. Pair it with {@link #withAdmin()} (which supplies the
      * {@code admin} audience, the {@code is_sympauthy_admin} claim and the scope-granting rule) and
      * {@link #withFlows(InteractiveFlowRegistry)}.
      *
@@ -447,6 +448,8 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
 
         Map<String, Object> client = new LinkedHashMap<>();
         client.put("audience", ADMIN_AUDIENCE);
+        // The server's own console: one of the admin audience's own clients, sharing its consent.
+        client.put("kind", "first-party");
         client.put("public", true);
         client.put("authorizationFlow", registry.flowId());
         client.put("allowed-grant-types", List.of("authorization_code"));
