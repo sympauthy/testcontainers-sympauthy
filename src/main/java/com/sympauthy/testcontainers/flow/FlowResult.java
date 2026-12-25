@@ -12,8 +12,15 @@ import java.util.Map;
  * {@code sympauthy_flow_error}, {@code sympauthy_return_state}). {@link #stepTypes()} exposes the path
  * taken.
  *
+ * <p>An authorization picked up from one of its pages ends on the registry's
+ * {@link InteractiveFlowRegistry#redirectUri() redirect URI} instead, and {@link #outcome()} reads its
+ * redirect: a {@code code} is {@link FlowOutcome#SUCCESS}, and an OAuth2 {@code error} is
+ * {@link FlowOutcome#CANCELED} when it is {@code access_denied} and {@link FlowOutcome#FAILED} otherwise.
+ * {@link #terminalParam(String)} then reads {@code code}, {@code error} and {@code state}.
+ *
  * <p>Unlike {@link AuthorizationResult}, there is no authorization code to exchange: a
- * {@code PLAIN}-redirect flow hands control back to the caller's URL directly.
+ * {@code PLAIN}-redirect flow hands control back to the caller's URL directly, and the code an
+ * authorization picked up from a page ends with is exchanged with the PKCE verifier its test kept.
  */
 public final class FlowResult {
 
@@ -30,7 +37,10 @@ public final class FlowResult {
         this.stepTypes = List.copyOf(stepTypes);
     }
 
-    /** How the flow ended, as the return's {@code sympauthy_flow_error} parameter states it. */
+    /**
+     * How the flow ended, as the return's {@code sympauthy_flow_error} parameter states it, or an
+     * authorization's redirect its {@code code} or {@code error}.
+     */
     public FlowOutcome outcome() {
         return outcome;
     }
@@ -57,7 +67,8 @@ public final class FlowResult {
 
     /**
      * The {@code return_state} the initiating request sent, as the return echoes it in its
-     * {@code sympauthy_return_state} parameter, or {@code null} when the return carries none.
+     * {@code sympauthy_return_state} parameter, or {@code null} when the return carries none, as an
+     * authorization's redirect never does.
      */
     public String returnState() {
         return terminalParams.get("sympauthy_return_state");

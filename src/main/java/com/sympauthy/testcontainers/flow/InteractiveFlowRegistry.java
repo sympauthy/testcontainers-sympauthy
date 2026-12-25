@@ -72,7 +72,9 @@ import java.util.Set;
  * <p>A flow that a server-initiated endpoint started (an admin- or client-initiated MFA enrollment)
  * begins at a step link rather than {@code /authorize}: configure it with
  * {@link InteractiveFlow#driveFrom(String, String)} and run it with {@link InteractiveFlow#drive()},
- * which reports how it ended from the parameters of the return URL it reached.
+ * which reports how it ended from the parameters of the return URL it reached. An authorization a test
+ * started itself is picked up the same way from one of its pages, with {@link #redirectUri()} as the
+ * return URL: the run then reads how it ended from the authorization's redirect.
  */
 public final class InteractiveFlowRegistry implements AutoCloseable {
 
@@ -89,6 +91,9 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
 
     /** The {@link #FLOW_ERROR_PARAM} value of a flow the user left. */
     private static final String CANCELLED_FLOW_ERROR = "auth.interactive_flow_session.cancelled";
+
+    /** The OAuth2 {@code error} SympAuthy redirects an authorization the user left with. */
+    private static final String ACCESS_DENIED_ERROR = "access_denied";
 
     /**
      * The authorization-request parameters {@link #authorizeParams} computes itself — keep the two in sync.
@@ -300,7 +305,8 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
      * Drives a {@link InteractiveFlow#driveFrom(String, String) link-driven} flow from its start link to
      * its return URL. Skips {@code /authorize}/PKCE/token: the flow was already started by a
      * server-initiated endpoint, so this only follows the browser from {@code startUrl} until it reaches
-     * the return URL, whose parameters say how the flow ended.
+     * the return URL, whose parameters say how the flow ended: SympAuthy's return parameters on a return
+     * destination, and the {@code code} or OAuth2 {@code error} on {@link #redirectUri()}.
      */
     FlowResult drive(InteractiveFlow flow) {
         if (baseUrl == null) {
@@ -573,24 +579,53 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
             return false;
         }
         Map<String, String> params = queryParams(query);
+        String reached = query == null ? path : path + "?" + query;
+        // Only an authorization reaches the registry's redirect URI, and its redirect carries OAuth2's
+        // parameters: SympAuthy sends none of its return parameters there.
+        FlowOutcome ended = path.equals(pathOf(redirectUri()))
+                ? authorizationOutcome(params, reached)
+                : returnOutcome(params, reached);
+        if (ended != null) {
+            outcome = ended;
+            terminalUrl = reached;
+            terminalParams = params;
+        }
+        respond(exchange, 200, "ok");
+        return true;
+    }
+
+    /**
+     * How a server-started flow ended, read from the return's {@code sympauthy_flow_error}, or {@code null}
+     * after recording the run's failure when the return does not name the flow.
+     */
+    private FlowOutcome returnOutcome(Map<String, String> params, String reached) {
         if (!params.containsKey(FLOW_PARAM)) {
             failure = new FlowException("Flow reached the return URL without " + FLOW_PARAM
-                    + ", so not through SympAuthy's hand-back: " + (query == null ? path : path + "?" + query));
-            respond(exchange, 200, "ok");
-            return true;
+                    + ", so not through SympAuthy's hand-back: " + reached);
+            return null;
         }
         String flowError = params.get(FLOW_ERROR_PARAM);
         if (flowError == null) {
-            outcome = FlowOutcome.SUCCESS;
-        } else if (flowError.equals(CANCELLED_FLOW_ERROR)) {
-            outcome = FlowOutcome.CANCELED;
-        } else {
-            outcome = FlowOutcome.FAILED;
+            return FlowOutcome.SUCCESS;
         }
-        terminalUrl = query == null ? path : path + "?" + query;
-        terminalParams = params;
-        respond(exchange, 200, "ok");
-        return true;
+        return flowError.equals(CANCELLED_FLOW_ERROR) ? FlowOutcome.CANCELED : FlowOutcome.FAILED;
+    }
+
+    /**
+     * How an authorization ended, read from its redirect's {@code code} or OAuth2 {@code error}, or
+     * {@code null} after recording the run's failure when the redirect carries neither.
+     */
+    private FlowOutcome authorizationOutcome(Map<String, String> params, String reached) {
+        if (params.containsKey("code")) {
+            return FlowOutcome.SUCCESS;
+        }
+        String error = params.get("error");
+        if (error == null) {
+            failure = new FlowException("Flow reached the client callback with neither a code nor an error: "
+                    + reached);
+            return null;
+        }
+        return error.equals(ACCESS_DENIED_ERROR) ? FlowOutcome.CANCELED : FlowOutcome.FAILED;
     }
 
     /** Rethrows what a page recorded as the run's failure, if anything; only unchecked throwables are kept. */

@@ -209,8 +209,15 @@ public final class InteractiveFlow {
      * authorizations only. Both URLs must belong to this registry's mock frontend (they are verified
      * against its internal base URL).
      *
+     * <p>An authorization the test started itself is picked up the same way, from one of its pages, with
+     * {@link InteractiveFlowRegistry#redirectUri()} as {@code returnUrl}. Its redirect carries none of
+     * SympAuthy's return parameters, so the run reads how it ended from the redirect's {@code code} or its
+     * OAuth2 {@code error} instead. The registry holds neither the PKCE verifier nor the {@code state} of an
+     * authorization it did not start, so a test exchanging the code uses its own.
+     *
      * @param startUrl  the step link to start the browser at
-     * @param returnUrl the URL the flow returns the user to, however it ended
+     * @param returnUrl the URL the flow returns the user to, however it ended, or the registry's
+     *                  {@link InteractiveFlowRegistry#redirectUri() redirect URI} for an authorization
      * @return this flow, for chaining
      */
     public InteractiveFlow driveFrom(String startUrl, String returnUrl) {
@@ -222,7 +229,8 @@ public final class InteractiveFlow {
     /**
      * Drives a {@link #driveFrom(String, String) link-driven} flow from its start link to its return URL
      * and returns the {@link FlowResult}, whose {@link FlowResult#outcome() outcome} the return's
-     * {@code sympauthy_flow_error} parameter decides. Call {@link #driveFrom} first.
+     * {@code sympauthy_flow_error} parameter decides, or an authorization's {@code code} or {@code error}.
+     * Call {@link #driveFrom} first.
      */
     public FlowResult drive() {
         return registry.drive(this);

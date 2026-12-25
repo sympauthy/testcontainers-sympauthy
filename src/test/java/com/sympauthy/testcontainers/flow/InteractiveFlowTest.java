@@ -511,6 +511,91 @@ class InteractiveFlowTest {
     }
 
     @Test
+    void readsAnAuthorizationPickedUpFromAPageFromItsCode() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .driveFrom(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, registry.redirectUri());
+
+            registerSympAuthy(sympauthy, registry);
+            // An authorization's redirect carries the code and the client's state, and no return parameter.
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.redirectUri() + "?code=" + CODE + "&state=client-state")));
+            attach(registry, sympauthy);
+
+            FlowResult result = flow.drive();
+
+            assertEquals(FlowOutcome.SUCCESS, result.outcome());
+            assertEquals(CODE, result.terminalParam("code"));
+            assertEquals("client-state", result.terminalParam("state"));
+            assertNull(result.returnState());
+            assertEquals(List.of(FlowStep.Type.SIGN_IN), result.stepTypes());
+        }
+    }
+
+    @Test
+    void readsAnAuthorizationLeftThroughItsCancelUrlAsCanceled() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withConsentHandler(resource -> ConsentDecision.DECLINE)
+                    .driveFrom(registry.frontendUrl() + "/consent?state=" + FLOW_STATE, registry.redirectUri());
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("GET", "/api/v1/flow/consent", request -> TestFlowServer.Response.json(200,
+                    "{\"scopes\":[\"profile\"],\"cancel_url\":\"" + cancelUrl(sympauthy) + "\"}"));
+            sympauthy.route("GET", "/api/v1/flow/cancel", request -> TestFlowServer.Response.seeOther(
+                    registry.redirectUri() + "?error=access_denied&state=client-state"));
+            attach(registry, sympauthy);
+
+            FlowResult result = flow.drive();
+
+            assertEquals(FlowOutcome.CANCELED, result.outcome());
+            assertEquals("access_denied", result.terminalParam("error"));
+            assertEquals(List.of(FlowStep.Type.CONSENT, FlowStep.Type.CANCEL), result.stepTypes());
+        }
+    }
+
+    @Test
+    void readsAnAuthorizationRedirectedWithAnyOtherErrorAsFailed() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .driveFrom(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, registry.redirectUri());
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.redirectUri() + "?error=server_error&state=client-state")));
+            attach(registry, sympauthy);
+
+            FlowResult result = flow.drive();
+
+            assertEquals(FlowOutcome.FAILED, result.outcome());
+            assertEquals("server_error", result.terminalParam("error"));
+        }
+    }
+
+    @Test
+    void failsAnAuthorizationRedirectCarryingNeitherACodeNorAnError() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .driveFrom(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, registry.redirectUri());
+
+            registerSympAuthy(sympauthy, registry);
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.redirectUri() + "?state=client-state")));
+            attach(registry, sympauthy);
+
+            FlowException failure = assertThrows(FlowException.class, flow::drive);
+            assertTrue(failure.getMessage().contains("neither a code nor an error"), failure.getMessage());
+        }
+    }
+
+    @Test
     void failsToDeclineAConfirmThatOffersNoCancelUrl() {
         try (TestFlowServer sympauthy = new TestFlowServer();
                 InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
