@@ -92,8 +92,14 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     /** The {@link #FLOW_ERROR_PARAM} value of a flow the user left. */
     private static final String CANCELLED_FLOW_ERROR = "auth.interactive_flow_session.cancelled";
 
-    /** The OAuth2 {@code error} SympAuthy redirects an authorization the user left with. */
+    /**
+     * The OAuth2 {@code error} SympAuthy redirects an authorization with once the user was going through its
+     * flow and it ended without a code: left, expired or failed alike.
+     */
     private static final String ACCESS_DENIED_ERROR = "access_denied";
+
+    /** The page of the mock frontend serving as the client callback, at {@link #redirectUri()}. */
+    private static final String CALLBACK_PAGE = "callback";
 
     /**
      * The authorization-request parameters {@link #authorizeParams} computes itself — keep the two in sync.
@@ -124,9 +130,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     // resets the captures before driving the browser.
     private volatile InteractiveFlow active;
     private FlowApiClient api;
-    private volatile String capturedCode;
-    private volatile String capturedState;
-    private volatile String capturedError;
+    private volatile CallbackRedirect captured;
     private volatile Throwable failure;
 
     // Per-run: the session's context, read the first time a step needs it (null until then). What
@@ -204,7 +208,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
 
     /** The redirect URI the mock frontend serves as the client callback; allow it on your client. */
     public String redirectUri() {
-        return frontendBaseUrl + "/callback";
+        return frontendBaseUrl + "/" + CALLBACK_PAGE;
     }
 
     /** The base URL of the mock frontend server; its flow pages live directly under it. */
@@ -266,9 +270,7 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         }
         active = flow;
         flow.steps.clear();
-        capturedCode = null;
-        capturedState = null;
-        capturedError = null;
+        captured = null;
         failure = null;
         resetContext();
 
@@ -287,17 +289,18 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         HttpResponse<String> response = browse(authorizeUrl);
 
         throwFailure();
-        if (capturedError != null) {
-            throw new FlowException("Flow reached the client callback with error=" + capturedError
-                    + " instead of a code (state=" + capturedState + ")");
+        CallbackRedirect redirect = captured;
+        if (redirect != null && redirect.error() != null) {
+            throw new FlowException("Flow reached the client callback with error=" + redirect.error()
+                    + " instead of a code (state=" + redirect.state() + ")");
         }
-        if (capturedCode == null) {
+        if (redirect == null || redirect.code() == null) {
             throw new FlowException("Flow did not reach the client callback (ended at " + response.uri()
                     + ", HTTP " + response.statusCode() + ")");
         }
-        emit(FlowStep.Type.COMPLETED, Map.of("code", capturedCode));
+        emit(FlowStep.Type.COMPLETED, Map.of("code", redirect.code()));
         TokenClient tokenClient = new TokenClient(tokenEndpoint, apiClient, client);
-        return new AuthorizationResult(capturedCode, capturedState, redirectUri(), pkce.codeVerifier,
+        return new AuthorizationResult(redirect.code(), redirect.state(), redirectUri(), pkce.codeVerifier,
                 tokenClient);
     }
 
@@ -377,10 +380,8 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
                 case "mfa-totp-enroll" -> respondRedirect(exchange, totpEnrollPage(state));
                 case "mfa-selection-for-challenge" -> respondRedirect(exchange, mfaChallengeSelectionPage(state));
                 case "mfa-totp-challenge" -> respondRedirect(exchange, totpChallengePage(state));
-                case "callback" -> {
-                    capturedCode = queryParam(query, "code");
-                    capturedState = queryParam(query, "state");
-                    capturedError = queryParam(query, "error");
+                case CALLBACK_PAGE -> {
+                    captured = CallbackRedirect.of(query);
                     respond(exchange, 200, "ok");
                 }
                 case "error" -> {
@@ -582,8 +583,8 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
         String reached = query == null ? path : path + "?" + query;
         // Only an authorization reaches the registry's redirect URI, and its redirect carries OAuth2's
         // parameters: SympAuthy sends none of its return parameters there.
-        FlowOutcome ended = path.equals(pathOf(redirectUri()))
-                ? authorizationOutcome(params, reached)
+        FlowOutcome ended = path.equals("/" + CALLBACK_PAGE)
+                ? authorizationOutcome(CallbackRedirect.of(query), reached)
                 : returnOutcome(params, reached);
         if (ended != null) {
             outcome = ended;
@@ -612,20 +613,20 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
     }
 
     /**
-     * How an authorization ended, read from its redirect's {@code code} or OAuth2 {@code error}, or
-     * {@code null} after recording the run's failure when the redirect carries neither.
+     * How an authorization ended, read from its {@code redirect}'s OAuth2 {@code error} or else its {@code code}, as
+     * {@link #run(InteractiveFlow)} reads them, or {@code null} after recording the run's failure when the
+     * redirect carries neither.
      */
-    private FlowOutcome authorizationOutcome(Map<String, String> params, String reached) {
-        if (params.containsKey("code")) {
-            return FlowOutcome.SUCCESS;
+    private FlowOutcome authorizationOutcome(CallbackRedirect redirect, String reached) {
+        if (redirect.error() != null) {
+            return redirect.error().equals(ACCESS_DENIED_ERROR) ? FlowOutcome.CANCELED : FlowOutcome.FAILED;
         }
-        String error = params.get("error");
-        if (error == null) {
+        if (redirect.code() == null) {
             failure = new FlowException("Flow reached the client callback with neither a code nor an error: "
                     + reached);
             return null;
         }
-        return error.equals(ACCESS_DENIED_ERROR) ? FlowOutcome.CANCELED : FlowOutcome.FAILED;
+        return FlowOutcome.SUCCESS;
     }
 
     /** Rethrows what a page recorded as the run's failure, if anything; only unchecked throwables are kept. */
@@ -838,5 +839,22 @@ public final class InteractiveFlowRegistry implements AutoCloseable {
 
     private static String stripTrailingSlash(String url) {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /**
+     * The OAuth2 parameters of an authorization's redirect to the client callback, each {@code null} where the
+     * redirect carries none or carries it empty. Both {@link #run(InteractiveFlow)} and a link-driven run read
+     * the callback through it, so they agree on the same redirect.
+     */
+    private record CallbackRedirect(String code, String state, String error) {
+
+        static CallbackRedirect of(String query) {
+            return new CallbackRedirect(nonEmpty(queryParam(query, "code")), queryParam(query, "state"),
+                    nonEmpty(queryParam(query, "error")));
+        }
+
+        private static String nonEmpty(String value) {
+            return value == null || value.isEmpty() ? null : value;
+        }
     }
 }

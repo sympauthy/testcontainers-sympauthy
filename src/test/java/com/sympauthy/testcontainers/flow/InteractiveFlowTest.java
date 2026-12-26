@@ -596,6 +596,42 @@ class InteractiveFlowTest {
     }
 
     @Test
+    void readsAnAuthorizationRedirectCarryingAnErrorBesideACodeByItsError() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            InteractiveFlow flow = registry.newFlow()
+                    .withSignInHandler(configuration -> Credentials.of("ada@example.com", "s3cret"))
+                    .driveFrom(registry.frontendUrl() + "/sign-in?state=" + FLOW_STATE, registry.redirectUri());
+
+            registerSympAuthy(sympauthy, registry);
+            // OAuth2 never sends both; the error wins, as it does for run().
+            sympauthy.route("POST", "/api/v1/flow/sign-in", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.redirectUri() + "?code=" + CODE + "&error=server_error")));
+            attach(registry, sympauthy);
+
+            assertEquals(FlowOutcome.FAILED, flow.drive().outcome());
+        }
+    }
+
+    @Test
+    void failsAReturnDestinationRunThatLandsOnTheClientCallback() {
+        try (TestFlowServer sympauthy = new TestFlowServer();
+                InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
+            String returnUrl = registry.frontendUrl() + "/mfa-return";
+            InteractiveFlow flow = registry.newFlow()
+                    .driveFrom(registry.frontendUrl() + "/confirm?state=" + FLOW_STATE, returnUrl);
+
+            // The callback is not the return URL this run waits on, so a code landing there is no success.
+            sympauthy.route("GET", "/api/v1/flow/confirm", request -> TestFlowServer.Response.json(200,
+                    redirectTo(registry.redirectUri() + "?code=" + CODE)));
+            attach(registry, sympauthy);
+
+            FlowException failure = assertThrows(FlowException.class, flow::drive);
+            assertTrue(failure.getMessage().contains("did not reach the return URL"), failure.getMessage());
+        }
+    }
+
+    @Test
     void failsToDeclineAConfirmThatOffersNoCancelUrl() {
         try (TestFlowServer sympauthy = new TestFlowServer();
                 InteractiveFlowRegistry registry = InteractiveFlowRegistry.forClient(Client.publicClient("test-app"))) {
