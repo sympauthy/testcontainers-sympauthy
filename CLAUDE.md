@@ -203,6 +203,13 @@ Rules when extending:
   `clients.<id>.return-uri`), so the outcome is read from its `sympauthy_flow_error` parameter, never the
   path: absent → `SUCCESS`, `auth.interactive_flow_session.cancelled` → `CANCELED`, other → `FAILED`.
   `FlowResult.returnState()` reads the echoed `sympauthy_return_state`; asserting on it is the test's job.
+- **An authorization picked up from one of its pages is a link-driven run too**, whose return URL is the
+  registry's `redirectUri()`. That is the one return URL read differently: an authorization's redirect
+  carries none of the return parameters, so `error=access_denied` → `CANCELED` (SympAuthy sends it when the
+  person left, and also when the authorization expired or failed once they were in it), other `error` →
+  `FAILED`, `code` → `SUCCESS`. A redirect carrying neither a `code` nor an `error` fails the run. `run()`
+  reads the callback through the same `CallbackRedirect`, so the two agree on any redirect. The test started the authorization, so it holds the PKCE
+  verifier; the run hands back the code, never an `AuthorizationResult`.
 - **Leaving a flow follows the step's `cancel_url`** (a `GET` the server 303s to the hand-back), exposed as
   `cancelUrl()` on the step resources. `ConfirmDecision.CANCEL` and `ConsentDecision.DECLINE` send the
   browser there and fail the run when the step offers none — never hand-build `/api/v1/flow/cancel`.
