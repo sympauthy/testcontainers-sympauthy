@@ -2,10 +2,12 @@ package com.sympauthy.testcontainers;
 
 import com.sympauthy.testcontainers.flow.InteractiveFlowRegistry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,6 +38,19 @@ class SympauthyContainerTest {
     private static List<String> commandOf(SympauthyContainer container) {
         container.configure();
         return Arrays.asList(container.getCommandParts());
+    }
+
+    /**
+     * The file copied to {@code target}, or {@code null}. Testcontainers deprecates the accessor but
+     * offers no public replacement.
+     */
+    @SuppressWarnings("deprecation")
+    private static MountableFile mountedFile(SympauthyContainer container, String target) {
+        return container.getCopyToFileContainerPathMap().entrySet().stream()
+                .filter(entry -> entry.getValue().equals(target))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
     }
 
     /** Returns the {@code KEY=value} environment entry for {@code key}, or {@code null}. */
@@ -331,24 +347,44 @@ class SympauthyContainerTest {
     }
 
     @Test
-    void mountedConfigFilePopulatesConfigFilesEnv() throws Exception {
-        Path file = Files.createTempFile("sympauthy-config", ".yml");
+    void mountedConfigFilePopulatesConfigFilesEnv(@TempDir Path dir) throws Exception {
+        Path file = Files.createFile(dir.resolve("sympauthy-config.yml"));
         SympauthyContainer container = new SympauthyContainer()
                 .withConfigFile(MountableFile.forHostPath(file));
 
         String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
-        assertTrue(configFiles.startsWith(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0-"), configFiles);
-        assertTrue(configFiles.endsWith(file.getFileName().toString()), configFiles);
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0.yml", configFiles);
+        assertNotNull(mountedFile(container, "/config/0.yml"));
     }
 
     @Test
-    void mountedConfigFileWithCommaInNameStaysOneEntry() throws Exception {
-        Path file = Files.createTempDirectory("sympauthy-config").resolve("a,b.yml");
-        Files.createFile(file);
+    void mountedConfigFileWithCommaInNameStaysOneEntry(@TempDir Path dir) throws Exception {
+        Path file = Files.createFile(dir.resolve("a,b.yml"));
         SympauthyContainer container = new SympauthyContainer()
                 .withConfigFile(MountableFile.forHostPath(file));
 
         String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
-        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0-a_b.yml", configFiles);
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0.yml", configFiles);
+        assertNotNull(mountedFile(container, "/config/0.yml"));
+    }
+
+    @Test
+    void mountedConfigFileExtensionIsLowerCased(@TempDir Path dir) throws Exception {
+        Path file = Files.createFile(dir.resolve("Sympauthy.YML"));
+        SympauthyContainer container = new SympauthyContainer()
+                .withConfigFile(MountableFile.forHostPath(file));
+
+        String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0.yml", configFiles);
+    }
+
+    @Test
+    void mountedConfigFileIsReadableByAll(@TempDir Path dir) throws Exception {
+        Path file = Files.createFile(dir.resolve("owner-only.yml"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        SympauthyContainer container = new SympauthyContainer()
+                .withConfigFile(MountableFile.forHostPath(file));
+
+        assertEquals(0644, mountedFile(container, "/config/0.yml").getFileMode() & 0777);
     }
 }

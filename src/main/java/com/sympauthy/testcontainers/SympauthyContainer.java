@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -330,16 +331,19 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
      * format. Provide the file with {@link MountableFile#forClasspathResource(String)} or
      * {@link MountableFile#forHostPath(String)}. Files added later override earlier ones.
      *
-     * <p>A comma in the file's name is mounted as {@code _}: Micronaut splits
-     * {@code MICRONAUT_CONFIG_FILES} on commas, with no escaping.
+     * <p>The file is mounted as {@code /config/<n>.<extension>}, its extension lower-cased, rather than
+     * under its own name: Micronaut splits {@code MICRONAUT_CONFIG_FILES} on commas with no escaping,
+     * and matches the extension case-sensitively. It is mounted readable by all ({@code 0644}), since
+     * the server does not run as the file's owner.
      *
      * @param file the config file to mount
      * @return this container, for chaining
      */
     public SympauthyContainer withConfigFile(MountableFile file) {
-        String basename = Paths.get(file.getResolvedPath()).getFileName().toString().replace(',', '_');
-        String target = CONFIG_DIR + "/" + (configFileCounter++) + "-" + basename;
-        withCopyFileToContainer(file, target);
+        String basename = Paths.get(file.getResolvedPath()).getFileName().toString();
+        String extension = basename.substring(basename.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String target = CONFIG_DIR + "/" + (configFileCounter++) + "." + extension;
+        withCopyFileToContainer(MountableFile.forHostPath(file.getResolvedPath(), 0644), target);
         configFilePaths.add(target);
         return this;
     }
