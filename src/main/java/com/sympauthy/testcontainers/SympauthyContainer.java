@@ -46,15 +46,16 @@ import java.util.regex.Pattern;
  * </ul>
  *
  * <p><b>Configuration precedence</b> (highest wins): the container-managed issuer/root URL &gt;
- * program-argument overrides ({@code withProperty}/{@code withProperties}) &gt;
- * {@code MICRONAUT_ENVIRONMENTS} profiles &gt; mounted config files ({@code withConfig},
- * {@code withConfigFile}, {@code withConfigContent}; later files override earlier ones) &gt; the
- * image's bundled defaults. The two things the container always owns are
+ * program-argument overrides ({@code withProperty}/{@code withProperties}) &gt; mounted config files
+ * ({@code withConfig}, {@code withConfigFile}, {@code withConfigContent}; later files override
+ * earlier ones) &gt; {@code MICRONAUT_ENVIRONMENTS} profiles &gt; the image's bundled defaults. The two
+ * things the container always owns are
  * {@code auth.issuer} and {@code urls.root}: they are pinned to a host-reachable URL so tests can
  * reach the issuer, and they override anything the caller sets. The container also writes
  * {@code server.ssl.termination: none} &mdash; TLS ends nowhere, so the server answers plain HTTP and
  * accepts the {@code http} issuer &mdash; but as a default: it is the first mounted config file, so
- * any configuration a test hands the container can name another value.
+ * any config file or program argument a test hands the container can name another value. A profile
+ * cannot, since every mounted config file outranks it.
  *
  * <p><b>Minimal by default.</b> Out of the box the container only runs the {@code default}
  * environment against an in-memory H2 database (schema created automatically by SympAuthy's Flyway
@@ -182,9 +183,7 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
 
         environments.add(DEFAULT_ENVIRONMENT);
         // Mounted first, so any configuration a test hands the container overrides it.
-        withCopyToContainer(Transferable.of(CONTAINER_CONFIG), CONTAINER_CONFIG_PATH);
-        configFilePaths.add(CONTAINER_CONFIG_PATH);
-        inlineConfigContents.put(CONTAINER_CONFIG_PATH, CONTAINER_CONFIG);
+        mountConfigContent(CONTAINER_CONFIG_PATH, CONTAINER_CONFIG);
         withDatasource(IN_MEMORY_H2_URL, IN_MEMORY_H2_USERNAME, IN_MEMORY_H2_PASSWORD);
 
         waitingFor(
@@ -351,11 +350,15 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
      * @return this container, for chaining
      */
     public SympauthyContainer withConfigContent(String content, ConfigFormat format) {
-        String target = CONFIG_DIR + "/inline-" + (configFileCounter++) + "." + format.extension;
+        mountConfigContent(CONFIG_DIR + "/inline-" + (configFileCounter++) + "." + format.extension, content);
+        return this;
+    }
+
+    /** Copies {@code content} to {@code target}, adds it to {@code MICRONAUT_CONFIG_FILES} and records it. */
+    private void mountConfigContent(String target, String content) {
         withCopyToContainer(Transferable.of(content), target);
         configFilePaths.add(target);
         inlineConfigContents.put(target, content);
-        return this;
     }
 
     /** The content written to the inline config file at {@code target}, or {@code null} when none was. */
