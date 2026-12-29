@@ -258,6 +258,13 @@ git checkout main && git pull
 git branch -d <branch>     # safety net; --delete-branch usually removes it already
 ```
 
+**Documenting a change** — the pages live in `sympauthy/sympauthy.github.io`, whose `main` documents
+the released version and is deployed on every push. A documentation pull request for a change not yet
+released targets the branch `testcontainers/X.Y.Z`, named like the issue's milestone — created from the
+site's `main` when it does not exist yet — and its documentation issue goes in the milestone of the
+same name there. Only a correction to what is already released targets `main`. See
+[Publishing](https://github.com/sympauthy/sympauthy.github.io/blob/main/docs/design/publishing.md).
+
 **Cutting a release** — the manually dispatched `Release` workflow (`.github/workflows/release.yml`)
 reads the version straight from `gradle.properties`. During a cycle `version` sits at a patch
 placeholder (e.g. `0.6.1` after `0.6.0` shipped): that marks `main` as past the last release, it is
@@ -280,6 +287,8 @@ The workflow refuses `-SNAPSHOT` and any version already in GitHub Packages, run
 integration tests, publishes, then tags `v<version>` and creates the release — tag and release only
 after a successful publish, so a failed run leaves nothing behind.
 
+- **The pages follow the release**: once it is published, merge `testcontainers/<version>` into the
+  site's `main` with a merge commit (`gh pr merge <n> --merge --delete-branch`), so they go live with it.
 - **A published version is final**: the duplicate check blocks a re-release, so confirm the number first.
 - **`skip_integration_tests=true` is for one case only** — the SympAuthy image the ITs need isn't
   published yet. Otherwise leave it off; green ITs on the last PR run are the signal the nightly fits.
