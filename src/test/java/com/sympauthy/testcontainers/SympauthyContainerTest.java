@@ -340,4 +340,15 @@ class SympauthyContainerTest {
         assertTrue(configFiles.startsWith(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0-"), configFiles);
         assertTrue(configFiles.endsWith(file.getFileName().toString()), configFiles);
     }
+
+    @Test
+    void mountedConfigFileWithCommaInNameStaysOneEntry() throws Exception {
+        Path file = Files.createTempDirectory("sympauthy-config").resolve("a,b.yml");
+        Files.createFile(file);
+        SympauthyContainer container = new SympauthyContainer()
+                .withConfigFile(MountableFile.forHostPath(file));
+
+        String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0-a_b.yml", configFiles);
+    }
 }

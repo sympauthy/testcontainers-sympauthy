@@ -330,11 +330,14 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
      * format. Provide the file with {@link MountableFile#forClasspathResource(String)} or
      * {@link MountableFile#forHostPath(String)}. Files added later override earlier ones.
      *
+     * <p>A comma in the file's name is mounted as {@code _}: Micronaut splits
+     * {@code MICRONAUT_CONFIG_FILES} on commas, with no escaping.
+     *
      * @param file the config file to mount
      * @return this container, for chaining
      */
     public SympauthyContainer withConfigFile(MountableFile file) {
-        String basename = Paths.get(file.getResolvedPath()).getFileName().toString();
+        String basename = Paths.get(file.getResolvedPath()).getFileName().toString().replace(',', '_');
         String target = CONFIG_DIR + "/" + (configFileCounter++) + "-" + basename;
         withCopyFileToContainer(file, target);
         configFilePaths.add(target);
