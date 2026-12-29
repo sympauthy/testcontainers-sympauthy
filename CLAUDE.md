@@ -86,12 +86,18 @@ Invariants to preserve:
   them into env vars and the command line.
 - **The container owns `auth.issuer` and `urls.root`** — `configure()` pins these *last* so they beat
   caller-supplied values; the issuer must stay host-reachable.
+- **The container says TLS ends nowhere, as a default.** The server requires `server.ssl.termination`
+  and refuses an `http` root/issuer unless it is `none`, so the constructor mounts
+  `CONTAINER_CONFIG_PATH` (`server.ssl.termination: none`) as the **first** config file — never a
+  program argument — so a test's own file, argument or profile can name `server` and serve TLS.
+  `MICRONAUT_CONFIG_FILES` is therefore always set.
 - **Host port is pinned up front.** The constructor allocates a free port and `addFixedExposedPort`s
   it, because the issuer/discovery URL is baked into startup config. That is also what makes
   `getBaseUrl()`/`getIssuerUrl()` stable and callable before `start()`, and lets instances run in
   parallel on distinct ports.
 - **Precedence (highest first):** container-managed issuer/root URL > program arguments >
-  `MICRONAUT_ENVIRONMENTS` profiles > mounted config files > the image's bundled defaults.
+  `MICRONAUT_ENVIRONMENTS` profiles > mounted config files > the container's own TLS default > the
+  image's bundled defaults.
 - **No JSON dependency in the published API.** `withConfig(Map)` serializes via the in-house
   `toJson`/`appendJson` — extend the serializer rather than adding a JSON library *for the container*.
   (`client`/`flow` do parse JSON, but via the shaded parser; see "Dependency versioning".)
