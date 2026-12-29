@@ -1,97 +1,123 @@
+# Release — started by hand on `main` with the version to release. CLAUDE.md, under "Cutting a
+# release", says how to start one, what it checks and writes, and how to start a failed one again or
+# finish it by hand; .github/scripts/release.py holds the steps that are more than a command.
+#
+#   1. check    — refuses the release before anything is written, reporting every check that fails.
+#   2. prepare  — brings gradle.properties to the version, writes its notes, and pushes the release
+#                 commit to main.
+#   3. test     — runs the unit and integration tests on the release commit, and keeps the jars and
+#                 the GitHub release's body as the run's artifact.
+#   4. publish  — publishes the package, tags, publishes the GitHub release, then moves main to the
+#                 next patch, in that order.
+
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
-      skip_integration_tests:
-        description: >-
-          Publish without running the integration tests. Use only when the SympAuthy
-          image the ITs need is not published yet (they would otherwise fail).
-        type: boolean
-        default: false
+      version:
+        description: Version of the module, X.Y.Z
+        type: string
+        required: true
 
-permissions:
-  contents: write   # create the git tag + GitHub release
-  packages: write   # publish to GitHub Packages (implies read for the dup-check)
-
-# Never run two releases at once; don't cancel an in-flight release.
+# A release started while another runs waits for it to end, and its checks then read what that one
+# left on main.
 concurrency:
   group: release
   cancel-in-progress: false
+
+permissions:
+  contents: write   # push the release commit and the next patch, tag, create the GitHub release
+  packages: write   # publish to GitHub Packages (implies read for the check)
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_ACTOR: ${{ github.actor }}
     steps:
+      # main as it stands now, not the commit the run was started on: a run that waited for another
+      # one checks, and releases, what that one left. The whole history and its tags: the notes list
+      # what was merged since the previous version's tag.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
-      # (a) Resolve version from gradle.properties, refuse SNAPSHOT.
-      - name: Resolve release version
-        id: version
-        shell: bash
-        run: |
-          version="$(grep -E '^version=' gradle.properties | head -1 | cut -d= -f2 | xargs)"
-          if [ -z "$version" ]; then
-            echo "::error::No version found in gradle.properties"; exit 1
-          fi
-          if [[ "$version" == *-SNAPSHOT ]]; then
-            echo "::error::Refusing to release a SNAPSHOT ($version). Set a release version in gradle.properties."; exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Releasing $version"
-
-      # (b) Fail if already published to GitHub Packages.
-      - name: Check version not already released
-        shell: bash
+      - name: Check the release
+        id: check
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref }}
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/release.py check --ref "$REF" --dir . --version "$VERSION"
+
+      # Pushed onto the commit the check read: a main that moved since refuses it, and the run stops
+      # before testing. Where neither the version nor the notes change — a run started again — no commit
+      # is made, and the commit read is the one released.
+      - name: Write the release commit
+        id: prepare
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          PREVIOUS: ${{ steps.check.outputs.previous }}
         run: |
-          v="${{ steps.version.outputs.version }}"
-          url="https://maven.pkg.github.com/${{ github.repository }}/com/sympauthy/testcontainers-sympauthy/${v}/testcontainers-sympauthy-${v}.pom"
-          # -L: the registry answers an *existing* version with a 302 redirect to the blob store; follow
-          # it so %{http_code} is the final 200 (published) or 404 (not yet), never the bare 302.
-          code="$(curl -sL -o /dev/null -w '%{http_code}' -u "${{ github.actor }}:${GITHUB_TOKEN}" "$url")"
-          case "$code" in
-            200) echo "::error::Version $v is already published to GitHub Packages"; exit 1 ;;
-            404) echo "Version $v not published yet (HTTP 404) — proceeding" ;;
-            *)   echo "::error::Unexpected HTTP $code checking the registry"; exit 1 ;;
-          esac
+          python3 .github/scripts/release.py prepare --dir . --version "$VERSION" --previous "$PREVIOUS"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # (c) Loudly record when a release skips the integration tests.
-      - name: Warn when skipping integration tests
-        if: ${{ inputs.skip_integration_tests }}
-        shell: bash
-        run: echo "::warning::Integration tests skipped for this release (skip_integration_tests=true). Ensure the SympAuthy image the ITs need is published before consumers rely on this version."
-
-      # (d) Run the unit tests (always) and the integration tests (unless bypassed),
-      #     reusing the existing composite action (JDK 17 + Gradle setup included).
       - name: Run unit and integration tests
         uses: ./.github/actions/test
         with:
           unit: "true"
-          integration: ${{ !inputs.skip_integration_tests }}
+          integration: "true"
 
-      # (e) Build + publish the artifact to GitHub Packages.
-      #     The JDK/Gradle setup from the test action above persists for this step.
-      - name: Publish to GitHub Packages
-        shell: bash
+      # Kept before anything is published, so a run failing once publishing has begun is finished by
+      # hand with what it built.
+      - name: Build the jars and the GitHub release's body
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          ./gradlew shadowJar sourcesJar javadocJar
+          mkdir release
+          cp build/libs/testcontainers-sympauthy-"$VERSION".jar \
+             build/libs/testcontainers-sympauthy-"$VERSION"-sources.jar \
+             build/libs/testcontainers-sympauthy-"$VERSION"-javadoc.jar release/
+          python3 .github/scripts/release.py body \
+            --notes "docs/release-notes/${VERSION}.md" --version "$VERSION" --output release/body.md
+
+      - name: Upload the release's files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release
+
+      # From here on, a failure is finished by hand from the step it stopped at, in this order.
+      - name: Publish to GitHub Packages
         run: ./gradlew publishMavenPublicationToGitHubPackagesRepository
 
-      # (f) Tag + create the GitHub release (only reached on a successful publish).
-      - name: Create GitHub release
-        shell: bash
+      - name: Tag the release commit
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+          SHA: ${{ steps.prepare.outputs.sha }}
+        run: gh api "repos/${{ github.repository }}/git/refs" -f "ref=refs/tags/v${VERSION}" -f "sha=${SHA}"
+
+      - name: Publish the GitHub release
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
-          v="${{ steps.version.outputs.version }}"
-          gh release create "v$v" \
-            --title "v$v" \
-            --target "${{ github.sha }}" \
-            --generate-notes \
-            build/libs/testcontainers-sympauthy-"$v".jar \
-            build/libs/testcontainers-sympauthy-"$v"-sources.jar \
-            build/libs/testcontainers-sympauthy-"$v"-javadoc.jar
+          gh release create "v${VERSION}" --verify-tag \
+            --title "v${VERSION}" \
+            --notes-file release/body.md \
+            release/testcontainers-sympauthy-"$VERSION".jar \
+            release/testcontainers-sympauthy-"$VERSION"-sources.jar \
+            release/testcontainers-sympauthy-"$VERSION"-javadoc.jar
+
+      # On main as it stands now, and only where it still declares the version released: a version
+      # raised by hand meanwhile is left as it is.
+      - name: Move main to the next patch
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" next
+          python3 .github/scripts/release.py next-patch --dir next --version "$VERSION"

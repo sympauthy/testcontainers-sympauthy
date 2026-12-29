@@ -37,7 +37,7 @@ public abstract class AbstractSympauthyContainerIT {
     protected static final String EMAIL_CLAIM_MARKER = "email_verified";
 
     /**
-     * Creates a container from the default nightly image, or from the image named by the
+     * Creates a container from the default (pinned) image, or from the image named by the
      * {@code -Dsympauthy.image=<ref>} system property when set (e.g. a locally built {@code sympauthy:it}).
      * The override is marked as a compatible substitute so it passes the constructor's image check.
      */

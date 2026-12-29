@@ -102,8 +102,14 @@ Invariants to preserve:
 - **No JSON dependency in the published API.** `withConfig(Map)` serializes via the in-house
   `toJson`/`appendJson` — extend the serializer rather than adding a JSON library *for the container*.
   (`client`/`flow` do parse JSON, but via the shaded parser; see "Dependency versioning".)
-- **Default image is `ghcr.io/sympauthy/sympauthy-nightly:latest`** (only a nightly is published); the
-  constructor `assertCompatibleWith`s it, so a non-nightly reference is rejected.
+- **Default image is `ghcr.io/sympauthy/sympauthy:<sympauthyVersion>`** — the released SympAuthy the
+  module is tested with, `sympauthyVersion` in `gradle.properties`, compiled into the package-private
+  generated `SympauthyVersion.PINNED`. The build refuses a missing key or one that is not `X.Y.Z`
+  (`latest`, a nightly tag): a moving default is what the pin removes. It is moved by hand in a pull
+  request after the server releases, so that PR's tests run against it before any release ships it.
+  The constructor `assertCompatibleWith`s both `ghcr.io/sympauthy/sympauthy` and
+  `ghcr.io/sympauthy/sympauthy-nightly`, any tag, so a consumer can still pass the nightly; any other
+  repository, unless declared a compatible substitute for either, is rejected.
 
 ### Admin API and bootstrap invitations
 
@@ -265,32 +271,53 @@ site's `main` when it does not exist yet — and its documentation issue goes in
 same name there. Only a correction to what is already released targets `main`. See
 [Publishing](https://github.com/sympauthy/sympauthy.github.io/blob/main/docs/design/publishing.md).
 
-**Cutting a release** — the manually dispatched `Release` workflow (`.github/workflows/release.yml`)
-reads the version straight from `gradle.properties`. During a cycle `version` sits at a patch
-placeholder (e.g. `0.6.1` after `0.6.0` shipped): that marks `main` as past the last release, it is
-**not** the next version. The release version is the caller's choice, so the dance is bump → dispatch →
-bump again, both bumps committed **straight to `main`** (no PR):
+**Cutting a release** — start the `Release` workflow (`.github/workflows/release.yml`, its steps in
+`.github/scripts/release.py`) on `main` with the version; the run does the rest. During a cycle
+`version` in `gradle.properties` sits at a patch placeholder (e.g. `0.6.1` after `0.6.0` shipped): it
+marks `main` as past the last release, it is **not** the next version, which is the caller's choice.
 
 ```bash
-sed -i '' 's/^version=.*/version=0.7.0/' gradle.properties
-git commit -am "Bump version to 0.7.0" && git push origin main
-
-gh workflow run release.yml --ref main
+gh workflow run release.yml --ref main -f version=0.7.0
 gh run list --workflow=release.yml --limit 1          # grab the run id
 gh run watch <run-id> --exit-status --interval 15
-
-sed -i '' 's/^version=.*/version=0.7.1/' gradle.properties
-git commit -am "Bump version to 0.7.1 for next cycle" && git push origin main
 ```
 
-The workflow refuses `-SNAPSHOT` and any version already in GitHub Packages, runs unit **and**
-integration tests, publishes, then tags `v<version>` and creates the release — tag and release only
-after a successful publish, so a failed run leaves nothing behind.
+1. **It checks before writing anything**, and reports every check that fails in the job's log and the
+   run's summary: that it runs on `main`; that `version` is `X.Y.Z`, higher than the latest `vX.Y.Z`
+   tag and not a tag yet; that no file of it is in GitHub Packages; that `sympauthyVersion` is `X.Y.Z`;
+   and that `ghcr.io/sympauthy/sympauthy:<sympauthyVersion>` pulls without credentials.
+2. **It pushes the release commit to `main`**: `gradle.properties` brought to the version, and
+   `docs/release-notes/<version>.md`. Where neither changes, no commit is made. Where `main` moved since
+   the checks read it, the push is refused and the run fails before testing; start it again.
+3. **It runs the unit and integration tests on that commit**, then keeps the three jars and the GitHub
+   release's body (the notes, then a Gradle and Maven installation section for that version) as the
+   run's `release` artifact.
+4. **It publishes, in this order**: the package to GitHub Packages, the tag `v<version>` on the release
+   commit, the GitHub release with the body and the jars, and finally `main` moved to the next patch —
+   only where `main` still declares the version released, so a version raised by hand is left alone.
+
+**The notes.** `docs/release-notes/<version>.md` may be written by hand on `main` before the run, for
+what a list of pull requests cannot carry — a change of default, an upgrade step. The run keeps it
+and adds its own sections below, between two HTML comments a run started again replaces: the line
+"Tested with SympAuthy `<sympauthyVersion>`: …", then each pull request merged since the previous tag,
+by its title, under **Features**, **Fixes** or **Other** by the labels (`feature`, then `bug`) of the
+issues it closes. Edit above the markers, never between them.
+
+**When a run fails before publishing** — a package step that left no file of the version counts — its
+release commit stays on `main`, untagged: start a new run with the same version. Its checks still pass,
+since nothing was tagged or published, and the notes are regenerated, not duplicated. A new run with another version leaves the abandoned notes file on `main`; remove it in a PR.
+
+**When a run fails once publishing has begun**, it cannot be started again (the version is published):
+finish it by hand from the step it stopped at, in the order above, with the run's `release` artifact
+(`gh run download <run-id> -n release`) — `./gradlew publishMavenPublicationToGitHubPackagesRepository`
+from the release commit; `gh api repos/sympauthy/testcontainers-sympauthy/git/refs -f ref=refs/tags/v<version> -f sha=<release commit>`;
+`gh release create v<version> --verify-tag --title v<version> --notes-file body.md <the three jars>`;
+then `version` raised to the next patch on `main`.
 
 - **The pages follow the release**: once it is published, merge `testcontainers/<version>` into the
   site's `main` with a merge commit (`gh pr merge <n> --merge --delete-branch`), so they go live with it.
-- **A published version is final**: the duplicate check blocks a re-release, so confirm the number first.
-- **`skip_integration_tests=true` is for one case only** — the SympAuthy image the ITs need isn't
-  published yet. Otherwise leave it off; green ITs on the last PR run are the signal the nightly fits.
-- **Nothing else carries the version**: the README snippet is a literal `x.x.x` and there is no
-  CHANGELOG, so `gradle.properties` is the single edit.
+- **A published version is final**: the package check blocks a re-release, so confirm the number first.
+- **There is no switch to skip the integration tests**: the pinned image must be published before a
+  release starts, and a release whose ITs cannot run would ship a default that does not start.
+- **Nothing else carries the version**: the README and the site keep a literal `x.x.x` and link the
+  latest release, so `gradle.properties` is the only file the run brings to it.

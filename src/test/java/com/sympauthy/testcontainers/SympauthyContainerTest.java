@@ -3,6 +3,9 @@ package com.sympauthy.testcontainers;
 import com.sympauthy.testcontainers.flow.InteractiveFlowRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Files;
@@ -64,11 +67,11 @@ class SympauthyContainerTest {
     }
 
     @Test
-    void usesTheNightlyImageByDefault() {
+    void usesThePinnedReleasedImageByDefault() {
         assertEquals(
-                "ghcr.io/sympauthy/sympauthy-nightly",
+                "ghcr.io/sympauthy/sympauthy",
                 SympauthyContainer.DEFAULT_IMAGE_NAME.getUnversionedPart());
-        assertEquals("latest", SympauthyContainer.DEFAULT_TAG);
+        assertEquals(System.getProperty("sympauthy.version"), SympauthyContainer.DEFAULT_TAG);
     }
 
     @Test
@@ -83,17 +86,28 @@ class SympauthyContainerTest {
                 container.getOpenIdConfigurationUrl());
     }
 
-    @Test
-    void acceptsACompatibleNightlyTag() {
-        assertDoesNotThrow(
-                () -> new SympauthyContainer("ghcr.io/sympauthy/sympauthy-nightly:pr-42"));
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ghcr.io/sympauthy/sympauthy:latest",
+            "ghcr.io/sympauthy/sympauthy:0.5.0",
+            "ghcr.io/sympauthy/sympauthy-nightly:latest",
+            "ghcr.io/sympauthy/sympauthy-nightly:pr-42"})
+    void acceptsAnyTagOfTheReleasedOrNightlyImage(String image) {
+        assertDoesNotThrow(() -> new SympauthyContainer(image));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ghcr.io/sympauthy/sympauthy", "ghcr.io/sympauthy/sympauthy-nightly"})
+    void acceptsAnImageDeclaredASubstituteForEither(String original) {
+        assertDoesNotThrow(() -> new SympauthyContainer(
+                DockerImageName.parse("sympauthy:it").asCompatibleSubstituteFor(original)));
     }
 
     @Test
-    void rejectsAnIncompatibleImage() {
+    void rejectsAnImageOfAnotherRepository() {
         assertThrows(
                 IllegalStateException.class,
-                () -> new SympauthyContainer("ghcr.io/sympauthy/sympauthy:latest"));
+                () -> new SympauthyContainer("ghcr.io/other/sympauthy:0.5.0"));
     }
 
     @Test
