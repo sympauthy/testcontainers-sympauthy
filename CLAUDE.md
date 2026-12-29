@@ -74,7 +74,7 @@ fit new config capability into one of these rather than inventing a channel:
    `withProperties` / `withDatasource`. Backed by a `LinkedHashMap`, last value per key wins. Best for
    targeted scalar overrides.
 2. **Environment profiles** (`MICRONAUT_ENVIRONMENTS`) — `withEnvironments(...)` *replaces* the set
-   (default: `default` alone). Profiles: `default`, `by-mail`, `admin`, providers like `google`.
+   (default: `default` alone). Profiles: `default`, `mail`, `admin`, providers like `google`.
 3. **External config files** (`MICRONAUT_CONFIG_FILES`) — `withConfigFile`, `withConfigContent`,
    `withYamlConfig`, `withJsonConfig`, `withConfig(Map)`. Preserves nested lists/objects (`rules`,
    providers, clients) that flatten badly as indexed program arguments. Later files override earlier.

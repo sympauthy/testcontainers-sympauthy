@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  *       {@link #withProperty(String, String)} and {@link #withProperties(Map)}, for targeted
  *       scalar overrides.</li>
  *   <li><b>Micronaut environment profiles</b> ({@code MICRONAUT_ENVIRONMENTS}) &mdash;
- *       {@link #withEnvironments(String...)} (profiles such as {@code default}, {@code by-mail},
+ *       {@link #withEnvironments(String...)} (profiles such as {@code default}, {@code mail},
  *       {@code admin}, or a well-known provider like {@code google}).</li>
  *   <li><b>External YAML/JSON config files</b> ({@code MICRONAUT_CONFIG_FILES}) &mdash;
  *       {@link #withConfig(Map)} (a nested map serialized to a JSON file, so lists and nested
@@ -266,7 +266,7 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
 
     /**
      * Replaces the set of Micronaut environment profiles ({@code MICRONAUT_ENVIRONMENTS}). Common
-     * profiles are {@code default} (baseline), {@code by-mail} (email/password auth), {@code admin}
+     * profiles are {@code default} (baseline), {@code mail} (email/password auth), {@code admin}
      * (Admin API and UI, a pre-provisioned admin client) and well-known providers like
      * {@code google}. Defaults to {@code default} alone.
      *
