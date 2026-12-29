@@ -97,8 +97,25 @@ class SympauthyContainerTest {
         assertFalse(command.contains("-auth.by-password.enabled=true"), command.toString());
         assertFalse(command.contains("-auth.identifier-claims=email"), command.toString());
         assertFalse(command.contains("-claims.email.enabled=true"), command.toString());
-        // No config files mounted by default.
-        assertEquals(null, envValue(container, "MICRONAUT_CONFIG_FILES"));
+        // The only config file mounted by default is the container's own.
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH, envValue(container, "MICRONAUT_CONFIG_FILES"));
+    }
+
+    @Test
+    void saysTlsEndsNowhereAsADefaultAnyTestConfigurationOverrides() {
+        SympauthyContainer container = new SympauthyContainer()
+                .withYamlConfig("server:\n  ssl:\n    termination: server\n");
+
+        // Written as a config file, not on the command line beside the issuer and the root, and mounted
+        // first, so a file a test adds later overrides it.
+        List<String> command = commandOf(container);
+        assertFalse(command.stream().anyMatch(part -> part.startsWith("-server.ssl.")), command.toString());
+        assertEquals(
+                SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/inline-0.yml",
+                envValue(container, "MICRONAUT_CONFIG_FILES"));
+        assertEquals(
+                "server:\n  ssl:\n    termination: none\n",
+                container.inlineConfigContent(SympauthyContainer.CONTAINER_CONFIG_PATH));
     }
 
     @Test
@@ -147,7 +164,9 @@ class SympauthyContainerTest {
         // withConfig no longer emits program arguments; it mounts a JSON config file instead.
         List<String> command = commandOf(container);
         assertFalse(command.contains("-claims.email.enabled=true"), command.toString());
-        assertEquals("/config/inline-0.json", envValue(container, "MICRONAUT_CONFIG_FILES"));
+        assertEquals(
+                SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/inline-0.json",
+                envValue(container, "MICRONAUT_CONFIG_FILES"));
     }
 
     @Test
@@ -234,7 +253,9 @@ class SympauthyContainerTest {
 
             // The client carries nested lists (redirect-uris, scopes), so it goes through the
             // config-file channel rather than program arguments.
-            assertEquals("/config/inline-0.json", envValue(container, "MICRONAUT_CONFIG_FILES"));
+            assertEquals(
+                    SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/inline-0.json",
+                    envValue(container, "MICRONAUT_CONFIG_FILES"));
             List<String> command = commandOf(container);
             assertFalse(
                     command.stream().anyMatch(part -> part.startsWith("-clients.")),
@@ -306,7 +327,7 @@ class SympauthyContainerTest {
                 .withJsonConfig("{\"claims\":{\"email\":{\"enabled\":true}}}");
 
         String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
-        assertEquals("/config/inline-0.yml,/config/inline-1.json", configFiles);
+        assertEquals(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/inline-0.yml,/config/inline-1.json", configFiles);
     }
 
     @Test
@@ -316,7 +337,7 @@ class SympauthyContainerTest {
                 .withConfigFile(MountableFile.forHostPath(file));
 
         String configFiles = envValue(container, "MICRONAUT_CONFIG_FILES");
-        assertTrue(configFiles.startsWith("/config/0-"), configFiles);
+        assertTrue(configFiles.startsWith(SympauthyContainer.CONTAINER_CONFIG_PATH + ",/config/0-"), configFiles);
         assertTrue(configFiles.endsWith(file.getFileName().toString()), configFiles);
     }
 }
