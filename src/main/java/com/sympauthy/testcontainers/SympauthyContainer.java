@@ -78,16 +78,25 @@ import java.util.regex.Pattern;
  * }
  * }</pre>
  *
- * <p>Only a {@code nightly} image is currently published, so the default tag is {@code latest} of
- * {@code ghcr.io/sympauthy/sympauthy-nightly}. A local (host) Docker daemon is assumed, since the
- * issuer/discovery URLs are pinned to {@code http://localhost:<port>}.
+ * <p>Each version of the module is tested with one released SympAuthy, which its release notes name,
+ * and a container created without an image starts that version of {@code ghcr.io/sympauthy/sympauthy}.
+ * Any tag of {@code ghcr.io/sympauthy/sympauthy} or {@code ghcr.io/sympauthy/sympauthy-nightly} is
+ * accepted when passed explicitly, as is an image declared a compatible substitute for either. A local
+ * (host) Docker daemon is assumed, since the issuer/discovery URLs are pinned to
+ * {@code http://localhost:<port>}.
  */
 public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
 
+    /** The repository of SympAuthy's released images, which the default image is taken from. */
     static final DockerImageName DEFAULT_IMAGE_NAME =
-            DockerImageName.parse("ghcr.io/sympauthy/sympauthy-nightly");
+            DockerImageName.parse("ghcr.io/sympauthy/sympauthy");
 
-    static final String DEFAULT_TAG = "latest";
+    /** The released SympAuthy this version of the module is tested with. */
+    static final String DEFAULT_TAG = SympauthyVersion.PINNED;
+
+    /** The repository of SympAuthy's nightly images, accepted when passed explicitly. */
+    static final DockerImageName NIGHTLY_IMAGE_NAME =
+            DockerImageName.parse("ghcr.io/sympauthy/sympauthy-nightly");
 
     /** The HTTP port SympAuthy's server listens on inside the container. */
     public static final int SYMPAUTHY_PORT = 8080;
@@ -155,14 +164,18 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
     /** Ids of bootstrap invitations declared via {@link #withBootstrapInvitation(String, String, Map)}. */
     private final Set<String> bootstrapInvitationIds = new LinkedHashSet<>();
 
-    /** Creates a container using the default nightly SympAuthy image and an in-memory H2 database. */
+    /**
+     * Creates a container from the released SympAuthy this version of the module is tested with, and an
+     * in-memory H2 database.
+     */
     public SympauthyContainer() {
         this(DEFAULT_IMAGE_NAME.withTag(DEFAULT_TAG));
     }
 
     /**
      * Creates a container from an image reference such as
-     * {@code "ghcr.io/sympauthy/sympauthy-nightly:latest"}.
+     * {@code "ghcr.io/sympauthy/sympauthy-nightly:latest"}, of {@code ghcr.io/sympauthy/sympauthy} or
+     * {@code ghcr.io/sympauthy/sympauthy-nightly}.
      *
      * @param dockerImageName the full image reference, including tag
      */
@@ -171,13 +184,14 @@ public class SympauthyContainer extends GenericContainer<SympauthyContainer> {
     }
 
     /**
-     * Creates a container from a {@link DockerImageName}.
+     * Creates a container from a {@link DockerImageName}: any tag of {@code ghcr.io/sympauthy/sympauthy} or
+     * {@code ghcr.io/sympauthy/sympauthy-nightly}, or an image declared a compatible substitute for either.
      *
      * @param dockerImageName the image to run
      */
     public SympauthyContainer(DockerImageName dockerImageName) {
         super(dockerImageName);
-        dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME);
+        dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME, NIGHTLY_IMAGE_NAME);
 
         this.hostPort = findFreePort();
         addFixedExposedPort(hostPort, SYMPAUTHY_PORT);

@@ -26,6 +26,7 @@ registry **requires authentication for every read**, so you need a
 [personal access token](https://github.com/settings/tokens) with the `read:packages` scope (classic
 token) — supply it as the password:
 
+<!-- Gradle installation: the GitHub release copies from here to the end marker. -->
 ```kotlin
 repositories {
     mavenCentral()
@@ -43,6 +44,11 @@ dependencies {
     testImplementation("com.sympauthy:testcontainers-sympauthy:x.x.x")
 }
 ```
+<!-- End of the Gradle installation the GitHub release copies. -->
+
+Replace `x.x.x` with the version of the [latest release](https://github.com/sympauthy/testcontainers-sympauthy/releases/latest),
+whose notes give these snippets for that very version and name the SympAuthy version it is tested with
+— the one a container created without an image starts.
 
 In GitHub Actions no personal token is needed — grant the job `packages: read` and pass the automatic
 `GITHUB_TOKEN` through as `GITHUB_TOKEN`/`GITHUB_ACTOR`, which the fallback above picks up. **Maven**

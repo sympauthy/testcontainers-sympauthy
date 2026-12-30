@@ -58,6 +58,50 @@ val integrationTest: SourceSet = sourceSets.create("integrationTest") {
 configurations["integrationTestImplementation"].extendsFrom(configurations["testImplementation"])
 configurations["integrationTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
 
+// The released SympAuthy the module is tested with (`sympauthyVersion` in gradle.properties), compiled
+// into the package-private SympauthyVersion class the container reads its default image tag from.
+// Refused unless it is a released X.Y.Z: `latest` or a nightly tag would make the default move again.
+abstract class GenerateSympauthyVersion : DefaultTask() {
+    @get:Input
+    @get:Optional
+    abstract val sympauthyVersion: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val version = sympauthyVersion.orNull
+            ?: throw GradleException("gradle.properties declares no sympauthyVersion: set it to the released SympAuthy X.Y.Z the module is tested with.")
+        if (!Regex("""\d+\.\d+\.\d+""").matches(version)) {
+            throw GradleException("sympauthyVersion '$version' in gradle.properties is not a released SympAuthy version X.Y.Z.")
+        }
+        val file = outputDir.file("com/sympauthy/testcontainers/SympauthyVersion.java").get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |package com.sympauthy.testcontainers;
+            |
+            |/** Generated from {@code sympauthyVersion} in gradle.properties. */
+            |final class SympauthyVersion {
+            |
+            |    /** The released SympAuthy this version of the module is tested with. */
+            |    static final String PINNED = "$version";
+            |
+            |    private SympauthyVersion() {
+            |    }
+            |}
+            |""".trimMargin()
+        )
+    }
+}
+
+val generateSympauthyVersion = tasks.register<GenerateSympauthyVersion>("generateSympauthyVersion") {
+    sympauthyVersion = providers.gradleProperty("sympauthyVersion")
+    outputDir = layout.buildDirectory.dir("generated/sources/sympauthyVersion/java/main")
+}
+sourceSets.main { java.srcDir(generateSympauthyVersion) }
+
 java {
     withSourcesJar()
     withJavadocJar()
