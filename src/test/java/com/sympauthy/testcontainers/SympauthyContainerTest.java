@@ -8,6 +8,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
+import java.io.IOException;
+import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -15,6 +17,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,11 +70,16 @@ class SympauthyContainerTest {
     }
 
     @Test
-    void usesThePinnedReleasedImageByDefault() {
+    void usesThePinnedReleasedImageByDefault() throws IOException {
+        // Read from the file rather than handed over by the build, so any runner checks the same pin.
+        Properties gradle = new Properties();
+        try (Reader reader = Files.newBufferedReader(Path.of("gradle.properties"))) {
+            gradle.load(reader);
+        }
         assertEquals(
                 "ghcr.io/sympauthy/sympauthy",
                 SympauthyContainer.DEFAULT_IMAGE_NAME.getUnversionedPart());
-        assertEquals(System.getProperty("sympauthy.version"), SympauthyContainer.DEFAULT_TAG);
+        assertEquals(gradle.getProperty("sympauthyVersion"), SympauthyContainer.DEFAULT_TAG);
     }
 
     @Test

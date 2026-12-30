@@ -290,7 +290,8 @@ gh run watch <run-id> --exit-status --interval 15
    `docs/release-notes/<version>.md`. Where neither changes, no commit is made. Where `main` moved since
    the checks read it, the push is refused and the run fails before testing; start it again.
 3. **It runs the unit and integration tests on that commit**, then keeps the three jars and the GitHub
-   release's body (the notes, then a Gradle and Maven installation section for that version) as the
+   release's body (the notes, then a Gradle and Maven installation section for that version — the
+   Gradle half is the README's snippet between its two HTML-comment markers, so keep them) as the
    run's `release` artifact.
 4. **It publishes, in this order**: the package to GitHub Packages, the tag `v<version>` on the release
    commit, the GitHub release with the body and the jars, and finally `main` moved to the next patch —

@@ -139,8 +139,6 @@ tasks.named<Jar>("jar") {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
-    // So a unit test proves the default image follows gradle.properties, not a value copied into it.
-    systemProperty("sympauthy.version", providers.gradleProperty("sympauthyVersion").getOrElse(""))
 }
 
 // Container-starting tests (require Docker). Run with: ./gradlew integrationTest
